@@ -47,12 +47,10 @@ if [ $SIMBUILD = yes ]; then
     wait $BOOT; tail -1 "$RES/simulator.txt"
     APP=build/sim/Build/Products/Debug-iphonesimulator/Host.app
     limit 90 xcrun simctl install "$SIM" "$APP"
-    # the simulator's own list of keyboards: this one only
-    limit 60 xcrun simctl spawn "$SIM" defaults write -g AppleKeyboards -array "io.github.seifonyx.keyboardhost.Keyboard" "en_US@sw=QWERTY;hw=Automatic"
     limit 60 xcrun simctl spawn "$SIM" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true
     limit 900 xcodebuild test-without-building -xctestrun "$(ls build/sim/Build/Products/*.xctestrun | head -1)" -destination "id=$SIM" \
         -resultBundlePath "$RES/tests.xcresult" > "$RES/tests.txt" 2>&1 < /dev/null
-    grep -E "checks: |WRONG|error: -\[|Fatal|crash" "$RES/tests.txt" | sort -u | cut -c1-400 | tee -a "$RES/summary.txt"
+    grep -E "checks: |WRONG|Settings: |MB in use|iOS asked|the line became|error: -\[|Fatal|crash" "$RES/tests.txt" | sort -u | cut -c1-400 | tee -a "$RES/summary.txt"
     for t in "Typing on the screen" "Holding keys" "Clipboard" "Installed keyboard" "Swiping" "Emoji"; do grep -q "^$t checks" "$RES/tests.txt" || say "$t checks: no result -- FAIL"; done
     limit 90 xcrun xcresulttool export attachments --path "$RES/tests.xcresult" --output-path "$RES/pictures" > /dev/null 2>&1
     cp "$HOME/Library/Logs/DiagnosticReports/"{Host,Keyboard}*.ips "$RES/" 2>/dev/null && say "crash checks: a crash report was written -- FAIL"

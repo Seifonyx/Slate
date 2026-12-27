@@ -42,7 +42,7 @@ final class KeyboardTests: XCTestCase {
     func testTyping() throws {
         open()
         XCTAssertTrue(any("key-q").waitForExistence(timeout: 10)); try learnPlaces()
-        check("all keys are there", places.count == 42, "\(places.count)")
+        check("all keys are there", places.count == 44, "\(places.count)")
         check("the numbers are above the letters", (places["key-1"]?.y ?? 0) < (places["key-q"]?.y ?? 0) - 20)
         press("ana msh 3aref ")
         check("Franko stays", text == "Ana msh 3aref ", text)
@@ -121,19 +121,68 @@ final class KeyboardTests: XCTestCase {
         end("Clipboard")
     }
 
-    /// The extension itself, as iOS starts it. ci.sh has put it on the simulator's list of keyboards.
+    /// The first thing on the screen whose name begins with one of these, scrolling down to it.
+    private func row(_ a: XCUIApplication, _ names: String..., scroll: Int = 5) -> XCUIElement? {
+        let p = NSCompoundPredicate(orPredicateWithSubpredicates: names.map { NSPredicate(format: "label BEGINSWITH %@", $0) })
+        for i in 0...scroll {
+            for kind in [XCUIElement.ElementType.cell, .button, .staticText, .switch] {
+                let e = a.descendants(matching: kind).matching(p).firstMatch
+                if e.waitForExistence(timeout: i == 0 && kind == .cell ? 4 : 0.5), e.isHittable { return e }
+            }
+            if i < scroll { a.swipeUp(velocity: .slow) }
+        }
+        return nil
+    }
+
+    /// Turns the keyboard on in Settings, the way it is done on the phone.
+    private func turnOn(_ s: XCUIApplication) -> Bool {
+        s.launch()
+        for (n, names) in [["General"], ["Keyboard"], ["Keyboards"], ["Add New Keyboard"], ["Slate", "Keyboard test"]].enumerated() {
+            guard let r = names.count == 1 ? row(s, names[0]) : row(s, names[0], names[1]) else {
+                print("  no \(names[0]) in Settings"); picture("20-settings-lost"); print(s.debugDescription.prefix(9000)); return false
+            }
+            if n > 2 { picture("2\(n)-settings") }
+            print("  Settings: \(r.label)"); r.tap(); sleep(1)
+        }
+        picture("25-settings-added")
+        return true
+    }
+
+    /// The extension itself, as iOS starts it.
     func testInstalled() throws {
-        open("-real", "YES")
+        let settings = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
+        check("Settings has it on its list", turnOn(settings))
+        // Allow Full Access
+        if let r = row(settings, "Slate", "Keyboard test", scroll: 0) {
+            r.tap(); sleep(1)
+            let full = settings.switches.firstMatch
+            if full.waitForExistence(timeout: 3) {
+                full.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+                for a in [settings, XCUIApplication(bundleIdentifier: "com.apple.springboard")] { let b = a.buttons["Allow"]; if b.waitForExistence(timeout: 2) { b.tap(); break } }
+                sleep(1); picture("26-full-access"); check("full access can be turned on", full.value as? String == "1", "\(full.value ?? "")")
+            }
+        }
+        open("-real", "YES", "-copy", "See you at 7")
         app.textViews["paper"].tap()
         for _ in 0..<4 where !any("key-q").waitForExistence(timeout: 5) {
             let next = app.buttons["Next keyboard"]
-            if next.exists { next.tap() }
+            if next.exists { next.tap() } else { print("  no globe: " + app.buttons.allElementsBoundByIndex.map(\.label).joined(separator: ", ")) }
         }
         picture("6-installed")
         check("iOS shows the keyboard", any("key-q").exists)
         if any("key-q").exists {
-            try learnPlaces(); press("ezayak teh ")
-            check("it types into another app", text.hasPrefix("Ezayak "), text); picture("7-installed-typed")
+            let ask = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow Paste"]
+            let asked = ask.waitForExistence(timeout: 3); if asked { picture("27-asked"); ask.tap() }
+            print("  iOS asked before the clipboard was read: \(asked)")
+            check("the copy is offered", any("bar-0").waitForExistence(timeout: 4) && any("bar-0").label.hasPrefix("Paste"))
+            try learnPlaces(); press("ezayak tomorow ")
+            check("it types into another app", text == "Ezayak tomorrow ", text)
+            press("<"); check("and takes a correction back", text == "Ezayak tomorow", text)
+            press(" so "); draw("or"); sleep(1); check("a line becomes a word", text.count > 19, text); picture("7-installed-typed")
+            any("bar-clipboard").tap(); any("panel-settings").tap(); sleep(1)
+            for _ in 0..<2 { app.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.88)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.7))) }
+            let facts = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'MB in use'")).firstMatch
+            print("  \(facts.exists ? facts.label : "no facts")"); picture("28-facts")
         }
         end("Installed keyboard")
     }
