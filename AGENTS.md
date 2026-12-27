@@ -33,6 +33,8 @@ that fixes English and leaves Franko alone, a clipboard. The name is in `ci/name
 - After changing `data/` or `tools/`: `python -X utf8 tools/build_lexicon.py`, and `tools/build_emoji.py` for the emoji.
 - Everything else: push. `.github/workflows/build.yml` runs `ci/ci.sh` on a Mac; the artifact `results` has `summary.txt`, the tests'
   pictures and `Keyboard.appex.zip`.
+- "Job was not acquired by Runner" means GitHub had no Mac for 15 minutes: `gh run rerun`. `testInstalled` turns the keyboard on in
+  Settings. The keys' places there count from the keyboard's own top.
 - A word that was changed wrongly on the phone: add the message to `Engine/Tests/franko-chats.txt` first, then fix it.
 
 ## Install
@@ -40,3 +42,5 @@ that fixes English and leaves Franko alone, a clipboard. The name is in `ci/name
 - `python tools/into_tandem.py <Tandem.ipa> <Keyboard.appex.zip> <out.ipa>` puts it in. Every later Tandem .ipa needs this too, or
   the update takes the keyboard away.
 - The clipboard and the vibration need Allow Full Access, which iOS gives no other way.
+- Under Add New Keyboard iOS lists it by the app's name (Tandem); after that it is "Slate — Tandem".
+- Installed, `Board.onTray` lets iOS's rounded tray show. The ground stays 2% opaque: touches fall through clear places.
