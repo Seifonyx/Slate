@@ -5,6 +5,8 @@ import UIKit
 final class Board: UIView, KeysViewDelegate {
     let typist: Typist
     var hasAccess = false
+    /// Set before `dress`: iOS's own tray shows behind the keys.
+    var onTray = false
     /// Return was pressed in a field where it does something else than a new line.
     var enter: () -> Void = {}
 
@@ -67,9 +69,11 @@ final class Board: UIView, KeysViewDelegate {
     required init?(coder: NSCoder) { nil }
 
     func dress(dark: Bool) {
-        let p = dark ? Palette.night : .day
+        var p = dark ? Palette.night : .day
+        // not quite clear: iOS lets touches fall through what is, and the gaps between the keys would be dead
+        if onTray { p.ground = UIColor(white: dark ? 0 : 1, alpha: 0.02) }
         look = p
-        backgroundColor = p.back; bar.palette = p; pad.palette = p; panel.palette = p
+        backgroundColor = p.ground ?? p.back; bar.palette = p; pad.palette = p; panel.palette = p
     }
 
     /// What the text field wants on the return key.
@@ -84,6 +88,12 @@ final class Board: UIView, KeysViewDelegate {
         bar.frame = CGRect(x: 0, y: 0, width: bounds.width, height: h)
         pad.frame = CGRect(x: 0, y: h, width: bounds.width, height: bounds.height - h - 2)
         panel.frame = bounds; find.frame = bar.frame; emoji?.frame = bounds
+    }
+
+    /// Nothing may show through what has taken the place of the keys.
+    private func uncover() {
+        let covered = !panel.isHidden || emoji != nil
+        pad.isHidden = covered; bar.isHidden = covered || asked != nil; find.isHidden = covered || asked == nil
     }
 
     private func show() {
@@ -134,19 +144,19 @@ final class Board: UIView, KeysViewDelegate {
         v.close = { [weak self] in self?.closeEmoji() }
         v.delete = { [weak self] in self?.typist.delete() }
         v.search = { [weak self] in self?.closeEmoji(); self?.search("") }
-        v.frame = bounds; addSubview(v); emoji = v
+        v.frame = bounds; addSubview(v); emoji = v; uncover()
     }
-    private func closeEmoji() { emoji?.removeFromSuperview(); emoji = nil }
+    private func closeEmoji() { emoji?.removeFromSuperview(); emoji = nil; uncover() }
 
     /// The keys type into the search until something is chosen.
     private func search(_ text: String) {
         asked = text; pad.swipes = false; pad.symbols = false; pad.shift = .off
-        find.isHidden = false; bar.isHidden = true
+        uncover()
         find.show(text, text.isEmpty ? recent : book?.find(text) ?? [], look)
     }
     private func endSearch() {
         guard asked != nil else { return }
-        asked = nil; find.isHidden = true; bar.isHidden = false
+        asked = nil; uncover()
         typist.arrived()
     }
 
@@ -193,10 +203,10 @@ final class Board: UIView, KeysViewDelegate {
         let t = typist.tally
         panel.open(options: typist.options, access: hasAccess, learned: owner.wordCount,
                    facts: "\(t.words) words typed, \(t.fixed) corrected, \(t.takenBack) taken back. \(owner.wordCount) learned. \(Board.memory()) MB in use. Nothing you type or copy leaves this iPhone.")
-        panel.isHidden = false; bringSubviewToFront(panel)
+        panel.isHidden = false; bringSubviewToFront(panel); uncover()
     }
 
-    func closePanel() { panel.isHidden = true; typist.arrived() }
+    func closePanel() { panel.isHidden = true; uncover(); typist.arrived() }
 
     // MARK: Keys
 

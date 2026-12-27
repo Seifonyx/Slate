@@ -23,7 +23,7 @@ final class EmojiView: UIView, UICollectionViewDataSource, UICollectionViewDeleg
         flow.headerReferenceSize = CGSize(width: 0, height: 24)
         grid = UICollectionView(frame: .zero, collectionViewLayout: flow)
         super.init(frame: .zero)
-        accessibilityIdentifier = "emoji"; backgroundColor = palette.back
+        accessibilityIdentifier = "emoji"; backgroundColor = palette.ground ?? palette.back
         grid.backgroundColor = .clear; grid.dataSource = self; grid.delegate = self
         grid.register(One.self, forCellWithReuseIdentifier: "one")
         grid.register(Title.self, forSupplementaryViewOfKind: UICollectionView.elementKindSectionHeader, withReuseIdentifier: "title")
@@ -121,7 +121,7 @@ final class FindView: UIView {
     required init?(coder: NSCoder) { nil }
 
     func show(_ text: String, _ found: [String], _ p: Palette) {
-        palette = p; backgroundColor = p.back; end.tintColor = p.ink
+        palette = p; backgroundColor = p.ground ?? p.back; end.tintColor = p.ink
         asked.text = text.isEmpty ? "Search" : text; asked.textColor = text.isEmpty ? p.faint : p.ink
         none.text = found.isEmpty ? (text.isEmpty ? "love, pizza, mabrook" : "Nothing found") : ""; none.textColor = p.faint
         row.subviews.forEach { $0.removeFromSuperview() }

@@ -26,6 +26,12 @@ final class KeyboardTests: XCTestCase {
         places = [:]
         func walk(_ s: XCUIElementSnapshot) { if s.identifier.hasPrefix("key-") { places[s.identifier] = CGPoint(x: s.frame.midX, y: s.frame.midY) }; s.children.forEach(walk) }
         walk(try app.snapshot())
+        // an installed keyboard counts from its own top: iOS's globe is right below it, 7 points into its strip
+        if let q = places["key-q"], q.y < 300 {
+            let down = app.buttons["Next keyboard"].frame.minY - 7 - 292
+            for k in places.keys { places[k]!.y += down }
+            print("  the keyboard begins at \(down)")
+        }
     }
     private func point(_ p: CGPoint) -> XCUICoordinate { app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: p.x, dy: p.y)) }
     private func press(_ s: String) {
@@ -178,7 +184,10 @@ final class KeyboardTests: XCTestCase {
             try learnPlaces(); press("ezayak tomorow ")
             check("it types into another app", text == "Ezayak tomorrow ", text)
             press("<"); check("and takes a correction back", text == "Ezayak tomorow", text)
+            let t = places["key-t"]!, g = places["key-g"]!, n = text.count
+            point(CGPoint(x: t.x + 1, y: (t.y + g.y) / 2)).tap(); check("the gaps between the keys work", text.count == n + 1, text); press("<")
             press(" so "); draw("or"); sleep(1); check("a line becomes a word", text.count > 19, text); picture("7-installed-typed")
+            any("key-emoji").tap(); check("the emoji open", any("emoji-0-0").waitForExistence(timeout: 4)); picture("29-installed-emoji"); any("emoji-back").tap(); sleep(1)
             any("bar-clipboard").tap(); any("panel-settings").tap(); sleep(1)
             for _ in 0..<2 { app.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.88)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.7))) }
             let facts = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'MB in use'")).firstMatch

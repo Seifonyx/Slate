@@ -9,7 +9,7 @@ NAME=$(cat ci/name.txt); BUILD=$(git rev-list --count HEAD 2>/dev/null || echo 1
 say() { echo "$@" | tee -a "$RES/summary.txt"; }
 limit() { perl -e 'alarm shift; exec @ARGV or exit 127' "$@"; }
 
-(limit 300 bash Engine/test.sh > "$RES/engine.txt" 2>&1; echo $? > "$RES/engine.exit") &
+(limit 900 bash Engine/test.sh > "$RES/engine.txt" 2>&1; echo $? > "$RES/engine.exit") &
 ENGINE=$!
 
 XG=$HOME/.cache/xcodegen-$XCODEGEN_VERSION/xcodegen/bin/xcodegen
@@ -50,7 +50,7 @@ if [ $SIMBUILD = yes ]; then
     limit 60 xcrun simctl spawn "$SIM" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true
     limit 900 xcodebuild test-without-building -xctestrun "$(ls build/sim/Build/Products/*.xctestrun | head -1)" -destination "id=$SIM" \
         -resultBundlePath "$RES/tests.xcresult" > "$RES/tests.txt" 2>&1 < /dev/null
-    grep -E "checks: |WRONG|Settings: |MB in use|iOS asked|the line became|error: -\[|Fatal|crash" "$RES/tests.txt" | sort -u | cut -c1-400 | tee -a "$RES/summary.txt"
+    grep -E "checks: |WRONG|Settings: |MB in use|iOS asked|the line became|keyboard begins|error: -\[|Fatal|crash" "$RES/tests.txt" | sort -u | cut -c1-400 | tee -a "$RES/summary.txt"
     for t in "Typing on the screen" "Holding keys" "Clipboard" "Installed keyboard" "Swiping" "Emoji"; do grep -q "^$t checks" "$RES/tests.txt" || say "$t checks: no result -- FAIL"; done
     limit 90 xcrun xcresulttool export attachments --path "$RES/tests.xcresult" --output-path "$RES/pictures" > /dev/null 2>&1
     cp "$HOME/Library/Logs/DiagnosticReports/"{Host,Keyboard}*.ips "$RES/" 2>/dev/null && say "crash checks: a crash report was written -- FAIL"

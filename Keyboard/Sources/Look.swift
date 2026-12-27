@@ -3,6 +3,8 @@ import UIKit
 /// Graphite and dark navy. In light apps the same keyboard in daylight: navy letters on white keys.
 struct Palette {
     let back, key, side, down, ink, faint, accent, onAccent, pop, line, trail: UIColor
+    /// What lies behind everything. Installed it is clear: iOS puts its own rounded tray there, and a square one would stick out.
+    var ground: UIColor?
 
     static let night = Palette(back: hex(0x14171D), key: hex(0x2A303B), side: hex(0x1D222B), down: hex(0x3D4658), ink: hex(0xEEF1F6), faint: hex(0x97A1B2),
                                accent: hex(0x2F4F86), onAccent: .white, pop: hex(0x3A4458), line: hex(0x2C323D), trail: hex(0x7FA2E0).withAlphaComponent(0.75))

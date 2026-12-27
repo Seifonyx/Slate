@@ -16,7 +16,7 @@ final class KeyboardViewController: UIInputViewController, Page {
         let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Keyboard")
         guard let board = Board(folder: folder) else { return }
         self.board = board
-        board.typist.page = self
+        board.typist.page = self; board.onTray = true
         board.translatesAutoresizingMaskIntoConstraints = false
         back.addSubview(board)
         let h = back.heightAnchor.constraint(equalToConstant: Board.height(landscape: false))

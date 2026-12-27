@@ -56,7 +56,7 @@ final class PanelView: UIView, UITableViewDataSource, UITableViewDelegate {
     }
 
     private func paint() {
-        backgroundColor = palette.back
+        backgroundColor = palette.ground ?? palette.back
         title.textColor = palette.ink; empty.textColor = palette.faint
         for b in [back, gear, wipe] { b.tintColor = palette.ink }
         wipe.tintColor = sure ? .systemRed : palette.faint
