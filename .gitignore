@@ -1,0 +1,5 @@
+downloads/
+build/
+.build/
+__pycache__/
+*.xcodeproj

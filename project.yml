@@ -1,0 +1,65 @@
+# Made into Keyboard.xcodeproj by XcodeGen on the build Mac. The keyboard's name is in ci/name.txt and nowhere else.
+name: Keyboard
+options:
+  bundleIdPrefix: io.github.seifonyx
+  deploymentTarget: { iOS: "16.0" }
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+    TARGETED_DEVICE_FAMILY: "1"
+    DEVELOPMENT_TEAM: ""
+    CODE_SIGN_STYLE: Manual
+    KEYBOARD_NAME: Keyboard
+targets:
+  Host: # only for the tests: Tandem is the app that carries the keyboard
+    type: application
+    platform: iOS
+    sources: [Host/Sources, Keyboard/Sources, Engine/Sources, { path: Engine/Resources/words.bin, buildPhase: resources }]
+    dependencies: [{ target: KeyboardExtension }]
+    settings: { base: { PRODUCT_BUNDLE_IDENTIFIER: io.github.seifonyx.keyboardhost } }
+    info:
+      path: build/Host-Info.plist
+      properties:
+        CFBundleDisplayName: Keyboard test
+        UILaunchScreen: {}
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+          UISceneConfigurations:
+            UIWindowSceneSessionRoleApplication:
+              - UISceneConfigurationName: Main
+                UISceneDelegateClassName: $(PRODUCT_MODULE_NAME).Scene
+    scheme: { testTargets: [HostTests] }
+  KeyboardExtension:
+    type: app-extension
+    platform: iOS
+    sources: [Keyboard/Extension, Keyboard/Sources, Engine/Sources, { path: Engine/Resources/words.bin, buildPhase: resources }]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.seifonyx.keyboardhost.Keyboard
+        PRODUCT_NAME: Keyboard
+        PRODUCT_MODULE_NAME: KeyboardExtension
+        SKIP_INSTALL: YES
+        APPLICATION_EXTENSION_API_ONLY: YES
+    info:
+      path: build/Keyboard-Info.plist
+      properties:
+        CFBundleDisplayName: $(KEYBOARD_NAME)
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.keyboard-service
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).KeyboardViewController
+          NSExtensionAttributes:
+            IsASCIICapable: true
+            PrefersRightToLeft: false
+            PrimaryLanguage: en-US
+            RequestsOpenAccess: true # for the clipboard and the vibration, which iOS gives no other way
+  HostTests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [Host/Tests]
+    dependencies: [{ target: Host }]
+    settings: { base: { PRODUCT_BUNDLE_IDENTIFIER: io.github.seifonyx.keyboardhost.tests, GENERATE_INFOPLIST_FILE: YES, TEST_TARGET_NAME: Host } }

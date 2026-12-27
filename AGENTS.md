@@ -1,0 +1,42 @@
+# Slate
+
+A keyboard extension for one owner's iPhone (iOS 27), installed inside Tandem. Numbers above the letters, an autocorrect
+that fixes English and leaves Franko alone, a clipboard. The name is in `ci/name.txt` only.
+
+## Rules
+- **Franko is never changed**, not even when it is spelled wrong, and nothing is ever turned into Arabic. A test holds this at 100%.
+- **Never log, print or send what somebody types or copies.** Logs hold numbers only (`Board.note`). No network code: `ci/check.py` fails on it.
+- Graphite and dark navy (`Look.swift`). Plain words in everything people read.
+- Nothing counts as fixed until the owner has confirmed it on the phone.
+- Everything is free. No keeper that holds a Mac between pushes here: GitHub disabled Actions for Tandem, and that may be why.
+- Don't build Tandem in this repository. Only the finished keyboard goes into Tandem's .ipa (see Install).
+
+## Map
+- `Engine/Sources`: no UIKit, runs anywhere. `Brain` decides what was meant, `WordFile` reads words.bin, `Franko` is how words sound,
+  `Owner` what it learned, `Typist` turns keys into text (undo, capitals, full stops), `Clips` the clipboard's list, `Keys` where keys are.
+- `Keyboard/Sources`: `Board` is the whole keyboard, `KeysView` the touches, `BarView`, `PanelView` (clipboard and settings).
+  `Keyboard/Extension` is what iOS starts.
+- `Host`: an app for the tests only. `-real YES` uses the installed extension, otherwise the board is shown directly.
+- `data/franko.txt`, `chat.txt`, `capitals.txt` and `tools/` make `Engine/Resources/words.bin`. The lists in `downloads/` aren't in git.
+
+## How the autocorrect decides
+- English and Franko compete for each word: how common the word is after the words before it, against how the letters look.
+  `Brain.language` weighs the last six words. The word is changed only when English wins by `Weights.margin`.
+- A slip costs by where the finger came down, not only by which key was hit.
+- Deleting right after a correction brings the typed word back. Finished that way, it is never corrected again.
+- `Franko.skeleton` and `skeleton` in tools/build_lexicon.py have the same rules: change both.
+
+## Test
+- Engine, on this PC in 20 seconds: `wsl -d Ubuntu -- bash /mnt/d/Development/Projects/Keyboard/Engine/test.sh -v` (Git Bash:
+  `MSYS_NO_PATHCONV=1`). It uses the Swift that is already in that Ubuntu. UIKit can't be checked here, only read:
+  `swiftc -frontend -parse`.
+- After changing `data/` or `tools/`: `python -X utf8 tools/build_lexicon.py`.
+- Everything else: push. `.github/workflows/build.yml` runs `ci/ci.sh` on a Mac; the artifact `results` has `summary.txt`, the tests'
+  pictures and `Keyboard.appex.zip`.
+- A word that was changed wrongly on the phone: add the message to `Engine/Tests/franko-chats.txt` first, then fix it.
+
+## Install
+- iOS limits: 3 self-installed apps and 10 App IDs a week on a free account; the keyboard takes the 10th. That is why it lives in Tandem.
+- `python tools/into_tandem.py <Tandem.ipa> <Keyboard.appex.zip> <out.ipa>` puts it in. Every later Tandem .ipa needs this too, or
+  the update takes the keyboard away.
+- The clipboard and the vibration need Allow Full Access, which iOS gives no other way.

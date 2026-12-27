@@ -1,0 +1,23 @@
+# Builds the keyboard and tests it. The finished Keyboard.appex.zip and the tests' pictures are the run's artifact.
+name: Build
+on:
+  push:
+    branches: [main, 'test/**']
+    paths-ignore: ['**/*.md']
+  workflow_dispatch:
+permissions: { contents: read }
+concurrency: { group: 'build-${{ github.ref }}', cancel-in-progress: true }
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - run: sudo xcode-select -s /Applications/Xcode_26.6.app && xcodebuild -version
+      - uses: actions/cache@v4
+        with: { path: ~/.cache/xcodegen-2.49.0, key: xcodegen-2.49.0 }
+      - run: bash ci/ci.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: results, path: build/results, retention-days: 14 }
