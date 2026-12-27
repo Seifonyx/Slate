@@ -39,6 +39,7 @@ public final class Brain {
     var w = Weights()
     /// For the tests: as if no list of Franko existed.
     var blind = false
+    var swipe: Swipe?
 
     // MARK: Which language
 
@@ -309,7 +310,7 @@ public final class Brain {
         return out
     }
 
-    private func context(_ before: [String], _ fresh: Bool) -> (Int?, Int?) {
+    func context(_ before: [String], _ fresh: Bool) -> (Int?, Int?) {
         if fresh { return (file.start, nil) }
         let ids = before.suffix(2).map { file.id($0.lowercased().replacingOccurrences(of: "\u{2019}", with: "'")) }
         return (ids.last ?? nil, ids.count == 2 ? ids[0] : nil)

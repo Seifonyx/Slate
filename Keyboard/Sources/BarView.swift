@@ -57,13 +57,14 @@ final class BarView: UIView {
             b.isHidden = !choices.indices.contains(k)
             guard !b.isHidden else { b.setTitle("", for: .normal); b.accessibilityLabel = nil; continue }
             let c = choices[k]
-            b.setImage(c.kind == .back ? symbol("arrow.uturn.backward", 12, .semibold) : nil, for: .normal)
+            let returns = c.kind == .back || c.kind == .restore
+            b.setImage(returns ? symbol("arrow.uturn.backward", 12, .semibold) : nil, for: .normal)
             b.tintColor = palette.faint
-            b.setTitle(c.kind == .typed ? "\u{201C}\(c.text)\u{201D}" : c.kind == .back ? " " + c.text : c.text, for: .normal)
-            b.accessibilityLabel = c.kind == .back ? "Put back \(c.text)" : c.text
+            b.setTitle(c.kind == .typed ? "\u{201C}\(c.text)\u{201D}" : returns ? " " + c.text : c.text, for: .normal)
+            b.accessibilityLabel = returns ? "Put back \(c.text)" : c.text
             b.backgroundColor = c.kind == .fix ? palette.accent : .clear
-            b.setTitleColor(c.kind == .fix ? palette.onAccent : c.kind == .typed || c.kind == .back ? palette.faint : palette.ink, for: .normal)
-            b.titleLabel?.font = .systemFont(ofSize: 16, weight: c.kind == .fix ? .semibold : .regular)
+            b.setTitleColor(c.kind == .fix ? palette.onAccent : c.kind == .typed || returns ? palette.faint : palette.ink, for: .normal)
+            b.titleLabel?.font = .systemFont(ofSize: c.kind == .emoji ? 25 : 16, weight: c.kind == .fix ? .semibold : .regular)
         }
         // a line only between two plain words
         for (i, l) in lines.enumerated() { l.isHidden = cells[i].isHidden || cells[i + 1].isHidden || [i, i + 1].contains { cells[$0].backgroundColor != .clear } }

@@ -17,7 +17,7 @@ targets:
   Host: # only for the tests: Tandem is the app that carries the keyboard
     type: application
     platform: iOS
-    sources: [Host/Sources, Keyboard/Sources, Engine/Sources, { path: Engine/Resources/words.bin, buildPhase: resources }]
+    sources: [Host/Sources, Keyboard/Sources, Engine/Sources, { path: Engine/Resources, buildPhase: resources }]
     dependencies: [{ target: KeyboardExtension }]
     settings: { base: { PRODUCT_BUNDLE_IDENTIFIER: io.github.seifonyx.keyboardhost } }
     info:
@@ -35,7 +35,7 @@ targets:
   KeyboardExtension:
     type: app-extension
     platform: iOS
-    sources: [Keyboard/Extension, Keyboard/Sources, Engine/Sources, { path: Engine/Resources/words.bin, buildPhase: resources }]
+    sources: [Keyboard/Extension, Keyboard/Sources, Engine/Sources, { path: Engine/Resources, buildPhase: resources }]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.github.seifonyx.keyboardhost.Keyboard

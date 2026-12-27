@@ -42,7 +42,7 @@ final class KeyboardTests: XCTestCase {
     func testTyping() throws {
         open()
         XCTAssertTrue(any("key-q").waitForExistence(timeout: 10)); try learnPlaces()
-        check("all keys are there", places.count == 41, "\(places.count)")
+        check("all keys are there", places.count == 42, "\(places.count)")
         check("the numbers are above the letters", (places["key-1"]?.y ?? 0) < (places["key-q"]?.y ?? 0) - 20)
         press("ana msh 3aref ")
         check("Franko stays", text == "Ana msh 3aref ", text)
@@ -67,6 +67,43 @@ final class KeyboardTests: XCTestCase {
         picture("2-daylight")
         any("key-symbols").tap(); try learnPlaces(); check("signs", places["key-@"] != nil); picture("3-signs")
         end("Holding keys")
+    }
+
+    /// A line through the middle of the keys, at the pace of a finger.
+    private func draw(_ word: String) {
+        let p = word.compactMap { places["key-\($0)"] }
+        // XCTest draws straight lines only: one with two ends
+        point(p[0]).press(forDuration: 0.02, thenDragTo: point(p[p.count - 1]), withVelocity: XCUIGestureVelocity(rawValue: 500), thenHoldForDuration: 0)
+    }
+
+    func testSwiping() throws {
+        open()
+        XCTAssertTrue(any("key-q").waitForExistence(timeout: 10)); try learnPlaces(); sleep(1)
+        press("so "); draw("or")
+        check("a line becomes a word", ["So or", "So our", "So it", "So poor"].contains(text) || text.count > 4 && !text.hasSuffix(" "), text)
+        let swiped = text
+        press("<"); check("delete takes it back whole", text == "So ", text)
+        press("one two three")
+        let d = places["key-delete"]!, unit = (places["key-w"]!.x - places["key-q"]!.x)
+        point(d).press(forDuration: 0.05, thenDragTo: point(CGPoint(x: d.x - unit * 1.9, y: d.y)), withVelocity: XCUIGestureVelocity(rawValue: 250), thenHoldForDuration: 0.1)
+        check("sliding on delete takes words", text == "So one ", text); picture("8-words-gone")
+        check("they are offered back", any("bar-0").label.hasPrefix("Put back"), any("bar-0").label)
+        any("bar-0").tap(); check("and come back", text == "So one two three", text)
+        print("  the line became: \(swiped)")
+        end("Swiping")
+    }
+
+    func testEmoji() throws {
+        open()
+        XCTAssertTrue(any("key-q").waitForExistence(timeout: 10)); try learnPlaces()
+        press("ba7bk"); check("an emoji for a Franko word", (0..<3).contains { let b = any("bar-\($0)"); return b.exists && b.label == "\u{2764}\u{FE0F}" })
+        picture("9-emoji-offered"); press(" ")
+        any("key-emoji").tap(); check("the list opens", any("emoji-0-0").waitForExistence(timeout: 4)); picture("10-emoji")
+        any("emoji-0-0").tap(); check("a tap writes one", text.count == 7, text)
+        any("emoji-search").tap(); press("pizza"); check("search finds it", any("found-0").waitForExistence(timeout: 3)); picture("11-emoji-search")
+        any("found-0").tap(); check("and writes it", text.hasSuffix("\u{1F355}"), text)
+        press("ok"); check("the keys type again", text.hasSuffix("ok"), text)
+        end("Emoji")
     }
 
     func testClipboard() throws {

@@ -67,6 +67,9 @@ public final class Owner {
             .map { ($0.key, $0.value.n) }.sorted { ($0.1, $1.0) > ($1.1, $0.0) }
     }
 
+    /// The person's own words, for swiping.
+    var frequent: [(word: String, n: Int)] { saved.words.filter { $0.value.n >= 2 || $0.value.keep }.map { ($0.key, $0.value.n + 1) } }
+
     public var wordCount: Int { saved.words.count }
 
     /// Writes the file if there is anything new. Words seen once long ago make room first.

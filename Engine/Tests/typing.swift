@@ -44,6 +44,43 @@ func typingChecks() {
     (t, p) = fresh(); for _ in 0..<4 { keys(t, "zorblax ") }; keys(t, "zorb"); check("a learned word is offered", t.choices.contains { $0.text.lowercased() == "zorblax" } ? "yes" : "no", "yes")
     (t, p) = fresh(); keys(t, "teh \u{2019}"); check("nothing breaks at a lone apostrophe", String(p.before.prefix(3)), "The")
 
+    // swiping
+    var rng = SystemRandomNumberGenerator2(seed: 3)
+    func swipe(_ t: Typist, _ w: String) { t.swipe(drawn(w, &rng, care: 0.4)) }
+    (t, p) = fresh(); swipe(t, "good"); swipe(t, "morning"); check("two swipes, with a space", p.before, "Good morning")
+    keys(t, "x"); check("a letter after a swipe starts a word", p.before, "Good morning x")
+    (t, p) = fresh(); swipe(t, "morning"); keys(t, "."); swipe(t, "thanks"); check("a full stop between", p.before, "Morning. Thanks")
+    (t, p) = fresh(); keys(t, "hello "); swipe(t, "there"); keys(t, "<"); check("delete takes a swipe back whole", p.before, "Hello ")
+    (t, p) = fresh(); swipe(t, "hello"); let other = t.choices.first { $0.kind == .swap }
+    if let other { t.choose(other); check("another word for the swipe", p.before, other.text); keys(t, " "); check("and it stays", p.before, other.text + " ") } else { check("others are offered", "none", "some") }
+    (t, p) = fresh(); keys(t, "ana msh "); swipe(t, "3ayez"); check("Franko is swiped, numbers too", p.before, "Ana msh 3ayez")
+    (t, p) = fresh(Field(corrects: true, capitals: .none, exact: true)); swipe(t, "hello"); check("no swiping in an address", p.before, "")
+
+    // deleting by sliding
+    (t, p) = fresh(); keys(t, "one two three"); t.deleteWord(); t.deleteWord(); check("two words gone", p.before, "One ")
+    check("they can come back", t.choices.first.map { "\($0.kind) \($0.text)" } ?? "", "restore two three")
+    t.bringBack(); check("the first of them", p.before, "One two "); t.bringBack(); check("and the second", p.before, "One two three")
+    t.bringBack(); check("and then there is nothing left", p.before, "One two three")
+    t.deleteWord(); t.deleteWord(); t.choose(t.choices[0]); check("all at once from the bar", p.before, "One two three")
+    t.deleteWord(); keys(t, "x"); t.bringBack(); check("typing on forgets them", p.before, "One two x")
+
+    (t, p) = fresh(); keys(t, "one two three"); t.deleteWord(); p.before = "Somewhere else "; t.arrived()
+    check("nothing is offered back elsewhere", t.choices.contains { $0.kind == .restore } ? "offered" : "", "")
+    (t, p) = fresh(); keys(t, "secret words"); t.deleteWord(); t.deleteWord(); t.opened()
+    check("nor when the keyboard opens again", t.choices.contains { $0.kind == .restore } ? "offered" : "", "")
+    t.bringBack(); check("and sliding brings nothing back there", p.before, "")
+
+    // emoji
+    let book = Emoji(path: here + "/Resources/emoji.txt")
+    check("all emoji are there", book.groups.reduce(0) { $0 + $1.items.count } > 800 ? "yes" : "\(book.groups.reduce(0) { $0 + $1.items.count })", "yes")
+    check("each is one sign", book.groups.flatMap(\.items).filter { $0.text.count != 1 }.map(\.text).joined(), "")
+    check("found by a word", book.find("pizza").first ?? "", "\u{1F355}"); check("found in Franko", book.find("mabrook").first ?? "", "\u{1F389}"); check("found by a beginning", book.find("egy").first ?? "", "\u{1F1EA}\u{1F1EC}")
+    (t, p) = fresh(); t.emoji = book; keys(t, "ba7bk"); check("offered while typing", t.choices.last.map { "\($0.kind)" } ?? "", "emoji")
+    if let e = t.choices.last { t.choose(e) }; check("it goes after the word", p.before, "Ba7bk \u{2764}\u{FE0F}")
+    keys(t, " tomorow "); check("and typing goes on", p.before, "Ba7bk \u{2764}\u{FE0F} tomorrow ")
+    (t, p) = fresh(); t.emoji = book; keys(t, "happy "); check("offered after the word too", t.choices.last.map { "\($0.kind)" } ?? "", "emoji")
+    check("old settings get the new switches", (try? JSONDecoder().decode(Options.self, from: Data("{\"correct\":false}".utf8))).map { "\($0.correct) \($0.swipe) \($0.emoji)" } ?? "", "false true true")
+
     // what was learned survives, and what was copied too
     let dir = FileManager.default.temporaryDirectory.appendingPathComponent("keyboard-\(getpid())"); try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: dir) }

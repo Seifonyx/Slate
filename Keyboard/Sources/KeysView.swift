@@ -5,6 +5,9 @@ protocol KeysViewDelegate: AnyObject {
     func keysDown(_ key: Key)
     func keysDelete(words: Bool)
     func keysMove(by characters: Int)
+    func keysBringBack()
+    /// A line was drawn over the keys. False if it was no word.
+    func keysSwiped(_ path: [Touch]) -> Bool
 }
 
 /// The keys. One view takes every touch, so that two thumbs can overlap and no place between two keys is dead.
@@ -14,6 +17,7 @@ final class KeysView: UIView {
     weak var stage: UIView?
     var palette = Palette.night { didSet { paint() } }
     var symbols = false { didSet { if symbols != oldValue { build() } } }
+    var swipes = true
     var globe = false { didSet { if globe != oldValue { build() } } }
     var shift = Typist.Shift.off { didSet { if shift != oldValue { letters() } } }
     var enter = "return" { didSet { if enter != oldValue { letters(); paint() } } }
@@ -26,11 +30,14 @@ final class KeysView: UIView {
     private var timer: Timer?
     private var deletes = 0
     private var gliding: (touch: UITouch, x: CGFloat)?
+    private let trail = CAShapeLayer()
 
     private final class Press {
         let cell: Int, spot: CGPoint, start: CGPoint
         var more = [String](), pick = 0, done = false
-        init(cell: Int, spot: CGPoint) { self.cell = cell; self.spot = spot; start = spot }
+        var path = [CGPoint](), long: CGFloat = 0, swiping = false   // a line over the letters
+        var erasing = false, words = 0                               // sliding on delete
+        init(cell: Int, spot: CGPoint) { self.cell = cell; self.spot = spot; start = spot; path = [spot] }
     }
 
     /// One key as it is drawn.
@@ -51,6 +58,8 @@ final class KeysView: UIView {
     override init(frame: CGRect) {
         super.init(frame: frame)
         isMultipleTouchEnabled = true
+        trail.fillColor = nil; trail.lineWidth = 6; trail.lineCap = .round; trail.lineJoin = .round; trail.zPosition = 5
+        layer.addSublayer(trail)
         build()
     }
     required init?(coder: NSCoder) { nil }
@@ -95,6 +104,7 @@ final class KeysView: UIView {
             case .shift: icon = symbol(shift == .locked ? "capslock.fill" : shift == .on ? "shift.fill" : "shift", 18)
             case .delete: icon = symbol("delete.left", 18)
             case .globe: icon = symbol("globe", 18)
+            case .emoji: icon = symbol("face.smiling", 18)
             case .enter:
                 cap.label.font = .systemFont(ofSize: 16, weight: .medium)
                 if enter == "return" { icon = symbol("return", 17, .medium); cap.label.text = "" }
@@ -140,7 +150,7 @@ final class KeysView: UIView {
             case .shift:
                 press.done = true; delegate?.keys(self, pressed: key, touch: nil)
             case .delete:
-                press.done = true; delegate?.keysDelete(words: false); deletes = 0
+                press.done = true; press.erasing = true; delegate?.keysDelete(words: false); deletes = 0
                 timer = every(0.42) { [weak self] in self?.again() }
             case .space:
                 timer = every(0.32) { [weak self] in self?.glide(t) }
@@ -161,7 +171,27 @@ final class KeysView: UIView {
                 if n != 0 { delegate?.keysMove(by: n); gliding = (t, g.x + CGFloat(n) * 9) }
                 continue
             }
-            guard let p = pressed[t], !p.done else { continue }
+            guard let p = pressed[t] else { continue }
+            if p.erasing {
+                // left takes a word at a time, back to the right returns them
+                let n = max(-4, Int((p.start.x - at.x) / (keys.unit * 0.8)))
+                if n != p.words { stop() }
+                while p.words < n { p.words += 1; delegate?.keysDown(.delete); delegate?.keysDelete(words: true) }
+                while p.words > n { p.words -= 1; delegate?.keysDown(.delete); delegate?.keysBringBack() }
+                continue
+            }
+            if p.done { continue }
+            if canSwipe(p) {
+                for c in event?.coalescedTouches(for: t) ?? [t] {
+                    let q = c.location(in: self), l = p.path[p.path.count - 1], d = hypot(q.x - l.x, q.y - l.y)
+                    if d > 2 { p.path.append(q); p.long += d }
+                }
+                if !p.swiping, hypot(at.x - p.start.x, at.y - p.start.y) > keys.unit * 0.8 {
+                    p.swiping = true; stop(); pop.removeFromSuperview(); paint(p.cell)
+                }
+                if p.swiping { draw(p.path) }
+                continue
+            }
             if !p.more.isEmpty { choose(p, at) } else if keys.cells[p.cell].key != .space {
                 // the finger went on to another key
                 let i = keys.at(at.x, at.y)
@@ -188,11 +218,39 @@ final class KeysView: UIView {
 
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
         for t in touches { if let p = pressed.removeValue(forKey: t) { paint(p.cell) }; if gliding?.touch == t { gliding = nil; paint() } }
-        stop(); pop.removeFromSuperview()
+        stop(); pop.removeFromSuperview(); fade()
+    }
+
+    /// Letters and the numbers above them, as long as nothing is offered over the key.
+    private func canSwipe(_ p: Press) -> Bool {
+        guard swipes, !symbols, p.more.isEmpty, case .text = keys.cells[p.cell].key else { return false }
+        return keys.cells[p.cell].row < 4
+    }
+
+    private func draw(_ path: [CGPoint]) {
+        let line = UIBezierPath(), last = path.suffix(60)
+        for (i, p) in last.enumerated() { if i == 0 { line.move(to: p) } else { line.addLine(to: p) } }
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        trail.removeAllAnimations(); trail.opacity = 1; trail.strokeColor = palette.trail.cgColor; trail.path = line.cgPath
+        CATransaction.commit()
+    }
+
+    private func fade() {
+        guard trail.path != nil else { return }
+        let a = CABasicAnimation(keyPath: "opacity"); a.fromValue = trail.opacity; a.toValue = 0; a.duration = 0.18
+        trail.opacity = 0; trail.add(a, forKey: "fade")
     }
 
     private func commit(_ t: UITouch, _ p: Press) {
         p.done = true
+        if p.swiping {
+            fade(); paint(p.cell)
+            let q = t.location(in: self)
+            if let l = p.path.last, l != q { p.path.append(q) }
+            // too short for a line, or no word: then it was a press on the first key
+            if p.long > keys.unit * 0.9, delegate?.keysSwiped(p.path.map { keys.touch($0.x, $0.y) }) == true { return }
+            if p.long > keys.unit * 2 { return }
+        }
         guard p.cell < keys.cells.count else { return }
         let c = keys.cells[p.cell]
         pop.removeFromSuperview(); paint(p.cell)
@@ -200,7 +258,7 @@ final class KeysView: UIView {
         delegate?.keys(self, pressed: c.key, touch: keys.touch(p.spot.x, p.spot.y))
     }
 
-    func letGo() { stop(); pressed = [:]; gliding = nil; pop.removeFromSuperview() }
+    func letGo() { stop(); pressed = [:]; gliding = nil; pop.removeFromSuperview(); trail.path = nil }
 
     private func every(_ seconds: Double, _ block: @escaping () -> Void) -> Timer {
         let t = Timer(timeInterval: seconds, repeats: false) { _ in block() }
@@ -268,6 +326,7 @@ final class KeysView: UIView {
             case .letters: e.accessibilityLabel = "Letters"; e.accessibilityIdentifier = "key-letters"
             case .space: e.accessibilityLabel = "Space"; e.accessibilityIdentifier = "key-space"
             case .enter: e.accessibilityLabel = enter; e.accessibilityIdentifier = "key-enter"
+            case .emoji: e.accessibilityLabel = "Emoji"; e.accessibilityIdentifier = "key-emoji"
             case .globe: e.accessibilityLabel = "Next keyboard"; e.accessibilityIdentifier = "key-globe"
             }
             e.act = { [weak self] in

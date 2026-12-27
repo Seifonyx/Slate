@@ -6,7 +6,7 @@ if ! command -v swiftc > /dev/null; then
 fi
 OUT=$(mktemp -d); trap 'rm -rf "$OUT"' EXIT
 swiftc -O -wmo -swift-version 5 -o "$OUT/tests" Sources/*.swift Tests/*.swift || { echo "engine checks: did not build -- FAIL"; exit 1; }
-PARTS="franko blind typos english typing"
+PARTS="franko blind typos english typing swiping"
 for p in $PARTS; do ("$OUT/tests" "$PWD" $p "$@" > "$OUT/$p.txt" 2>&1; echo $? > "$OUT/$p.exit") & done
 wait
 bad=0

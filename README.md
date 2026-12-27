@@ -4,6 +4,8 @@ A keyboard for the iPhone, for people who write English and Franko (Egyptian Ara
 
 - Numbers above the letters, because in Franko they are letters.
 - An autocorrect that fixes English typos and never touches Franko. It never turns a word into Arabic.
+- Swipe typing in both languages, and a swipe on delete that takes words away and brings them back.
+- Emoji: suggested while typing, and found by English and Franko words.
 - A clipboard: what you copy waits in a list, and the important things can be pinned.
 - What you type and copy stays on the phone. There is no network code in it, and every build is checked for that.
 

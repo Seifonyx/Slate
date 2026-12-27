@@ -1,7 +1,7 @@
 import Foundation
 
 public enum Key: Equatable, Hashable {
-    case text(String), shift, delete, symbols, letters, space, enter, globe
+    case text(String), shift, delete, symbols, letters, space, enter, globe, emoji
 }
 
 /// Where every key is. Plain numbers, so that it can be tested without a phone.
@@ -36,12 +36,13 @@ public struct Keys {
         let y = small + 3 * row
         var x = side
         func add(_ k: Key, _ units: Double) { cells.append(Cell(key: k, row: 4, x: x, y: y, w: units * unit, h: row)); x += units * unit }
-        add(symbols ? .letters : .symbols, 1.5)
-        if globe { add(.globe, 1.1) }
+        add(symbols ? .letters : .symbols, 1.35)
+        if globe { add(.globe, 1) }
+        add(.emoji, 1.05)
         add(.text(","), 1)
-        add(.space, globe ? 3.4 : 4.5)
+        add(.space, globe ? 2.8 : 3.8)
         add(.text("."), 1)
-        add(.enter, 2)
+        add(.enter, 1.8)
         self.cells = cells
     }
 

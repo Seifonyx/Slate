@@ -86,7 +86,7 @@ final class PanelView: UIView, UITableViewDataSource, UITableViewDelegate {
     // MARK: The list
 
     private var switches: [(String, String, WritableKeyPath<Options, Bool>)] {
-        [("Autocorrect English", "set-correct", \.correct), ("Full stop on two spaces", "set-stop", \.fullStop), ("Key sounds", "set-sound", \.sound), ("Vibration", "set-tap", \.tap)]
+        [("Autocorrect English", "set-correct", \.correct), ("Swipe typing", "set-swipe", \.swipe), ("Emoji suggestions", "set-emoji", \.emoji), ("Full stop on two spaces", "set-stop", \.fullStop), ("Key sounds", "set-sound", \.sound), ("Vibration", "set-tap", \.tap)]
     }
 
     func tableView(_ t: UITableView, numberOfRowsInSection section: Int) -> Int { mode == .clips ? rows.count : switches.count + 1 }

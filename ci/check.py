@@ -18,6 +18,7 @@ checks = {
     "it asks for full access, for the clipboard": ext.get("NSExtensionAttributes", {}).get("RequestsOpenAccess") is True,
     "its first class has a name iOS can find": ext.get("NSExtensionPrincipalClass") == "KeyboardExtension.KeyboardViewController",
     "the words are in it": os.path.getsize(os.path.join(x, "words.bin")) > 5_000_000,
+    "the emoji are in it": os.path.getsize(os.path.join(x, "emoji.txt")) > 20_000,
     "it can't reach the network: " + " ".join(net): bool(asked) and not net and not any(re.search("/(Network|CFNetwork|WebKit)\\.framework", l) for l in libs),
     "it runs on the iPhone": "arm64" in run("lipo", "-archs", binary),
 }

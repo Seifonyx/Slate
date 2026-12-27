@@ -113,6 +113,7 @@ if wanted("english"), let held = try? String(contentsOfFile: here + "/../downloa
     say("  \(into) of them became another word; the slowest look took \(String(format: "%.1f", slow * 1000)) ms of \(looks)")
 }
 if wanted("typing") { typingChecks() }
+if wanted("swiping") { swipingChecks() }
 exit(failed ? 1 : 0)
 
 struct SystemRandomNumberGenerator2: RandomNumberGenerator {

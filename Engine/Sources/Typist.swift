@@ -19,15 +19,21 @@ public struct Field: Equatable {
 }
 
 public struct Options: Codable, Equatable {
-    public var correct = true, fullStop = true, sound = true, tap = true
+    public var correct = true, fullStop = true, sound = true, tap = true, swipe = true, emoji = true
     public init() {}
+    /// Settings saved by an older version don't have every switch.
+    public init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        func on(_ k: CodingKeys) -> Bool { ((try? c.decodeIfPresent(Bool.self, forKey: k)) ?? nil) ?? true }
+        correct = on(.correct); fullStop = on(.fullStop); sound = on(.sound); tap = on(.tap); swipe = on(.swipe); emoji = on(.emoji)
+    }
 }
 
 /// Turns keys into text: finishes words, corrects them, takes a correction back.
 public final class Typist {
     public enum Shift: Equatable { case off, on, locked }
     public struct Choice: Equatable {
-        public enum Kind { case typed, fix, other, next, back }
+        public enum Kind { case typed, fix, other, next, back, swap, emoji, restore }
         public var text: String, kind: Kind
     }
     /// Only numbers, never words: the proof that it works.
@@ -41,6 +47,9 @@ public final class Typist {
     public private(set) var choices = [Choice]()
     public var tally = Tally()
     public var changed: () -> Void = {}
+    public var emoji: Emoji?
+    /// An emoji was used: it goes to the front of the recent ones.
+    public var used: (String) -> Void = { _ in }
 
     private var touches = [Touch?]()
     private var look = Look()
@@ -52,6 +61,9 @@ public final class Typist {
     private var autoShift = false
     private var named = false                                      // the word's capital was asked for
     private var busy = false
+    private var swiped: (word: String, others: [String])?          // the word a swipe just wrote
+    private var gone = ""                                          // what the last deletes took away
+    private var goneFrom = ""                                      // the text they left: elsewhere nothing is offered back
 
     public init(brain: Brain) { self.brain = brain }
 
@@ -69,7 +81,7 @@ public final class Typist {
         while i > text.startIndex, Self.isWord(text[text.index(before: i)]) { i = text.index(before: i) }
         p.word = String(text[i...])
         let rest = text[..<i]
-        if let c = rest.last, !c.isWhitespace, !"([{\"\u{201C}\u{2018}*_~.,!?:;\u{2026}".contains(c) && !c.unicodeScalars.contains(where: \.properties.isEmojiPresentation) { p.exact = true }
+        if let c = rest.last, !c.isWhitespace, !"([{\"\u{201C}\u{2018}*_~.,!?:;\u{2026}".contains(c) && !c.unicodeScalars.contains(where: { $0.properties.isEmoji && $0.value > 0x238 }) { p.exact = true }
         // www.site, name.surname
         if let c = rest.last, c == ".", !p.word.isEmpty { p.exact = true }
         let end = rest.trimmingCharacters(in: .whitespaces)
@@ -82,11 +94,24 @@ public final class Typist {
 
     private var inWord: Bool { page?.after.first.map(Self.isWord) ?? false }
 
+    /// The keyboard opens, maybe in another app: nothing from before belongs here.
+    public func opened() {
+        last = nil; restored = nil; swiped = nil; gone = ""; touches = []; spaced = false; spaceAt = .distantPast
+        if shift != .locked { shift = .off; autoShift = false }
+        arrived()
+    }
+
     /// The cursor is somewhere new, or the field is.
     public func arrived() {
         if busy { return }
         if let l = last, !(page?.before.hasSuffix(l.now + l.end) ?? false) { last = nil }
         if !(page?.before.hasSuffix(" ") ?? false) { spaced = false }
+        if let s = swiped, !(page?.before.hasSuffix(s.word) ?? false) { swiped = nil }
+        if !gone.isEmpty {
+            // iOS shows more or less of the text from one moment to the next, so only its end counts
+            let a = (page?.before ?? "").suffix(20), b = goneFrom.suffix(20)
+            if a.isEmpty != b.isEmpty || !(a.hasSuffix(b) || b.hasSuffix(a)) { gone = "" }
+        }
         setCapitals(); refresh()
     }
 
@@ -111,7 +136,9 @@ public final class Typist {
         let p = place()
         if touches.count != p.word.utf8.count { touches = Array((touches + [Touch?](repeating: nil, count: 64)).prefix(p.word.utf8.count)) }
         look = Look(typed: p.word); choices = []
-        if !field.exact, !p.exact, !inWord {
+        if let s = swiped, s.word == p.word {
+            choices = s.others.prefix(3).map { Choice(text: $0, kind: .swap) }
+        } else if !field.exact, !p.exact, !inWord {
             look = brain.look(p.word, before: p.words, fresh: p.fresh, touches: touches, named: named)
             if !options.correct || !field.corrects || restored == p.word { if let f = look.fix { look.others.insert(f, at: 0); look.fix = nil } }
             if let l = last { choices = [Choice(text: l.typed, kind: .back)] }
@@ -121,6 +148,14 @@ public final class Typist {
                 choices += look.others.prefix(3 - choices.count).map { Choice(text: $0, kind: p.word.isEmpty ? .next : .other) }
             }
         }
+        if options.emoji, !field.exact, !p.exact, !inWord {
+            let word = p.word.isEmpty ? (p.fresh || !(page?.before.last?.isWhitespace ?? false) ? nil : p.words.last) : look.fix ?? p.word
+            if let word, let e = emoji?.goes(with: word) { choices = choices.prefix(2) + [Choice(text: e, kind: .emoji)] }
+        }
+        // a word or more is gone: it can come back
+        if p.word.isEmpty || swiped == nil, gone.filter({ !$0.isWhitespace }).count >= 4 {
+            choices = [Choice(text: gone.trimmingCharacters(in: .whitespacesAndNewlines), kind: .restore)] + choices.prefix(2)
+        }
         changed()
     }
 
@@ -128,8 +163,11 @@ public final class Typist {
 
     public func type(_ text: String, touch: Touch? = nil) {
         guard let page else { return }
-        busy = true
+        busy = true; gone = ""
         if text.count == 1, Self.isWord(text.first!) {
+            // a letter after a swiped word starts the next one
+            if text != "'", let s = swiped, s.word == place().word { finish(end: " "); page.insert(" "); setCapitals() }
+            swiped = nil
             let cased = shift == .off ? text : text.uppercased()
             if !(page.before.last.map(Self.isWord) ?? false) { named = shift == .on && !autoShift }
             page.insert(cased)
@@ -149,7 +187,7 @@ public final class Typist {
 
     public func space(now: Date = Date()) {
         guard let page else { return }
-        busy = true
+        busy = true; gone = ""
         let text = page.before
         if options.fullStop, !field.exact, now.timeIntervalSince(spaceAt) < 0.6, text.hasSuffix(" "),
            let c = text.dropLast().last, c.isLetter || c.isNumber || "'\")".contains(c) {
@@ -168,9 +206,10 @@ public final class Typist {
         guard let page else { return }
         last = nil
         let p = place()
-        defer { touches = []; restored = nil }
+        defer { touches = []; restored = nil; swiped = nil }
         guard !p.word.isEmpty, !field.exact, !p.exact, !inWord else { return }
         tally.words += 1
+        if swiped?.word == p.word { brain.finished(p.word, before: p.words, fresh: p.fresh); return }
         if restored == p.word { brain.undone(p.word) }
         else if options.correct, field.corrects, !"@_/\\=".contains(end) {  // teh@..., teh_... are names of something
             let l = look.typed == p.word ? look : brain.look(p.word, before: p.words, fresh: p.fresh, touches: touches, named: named)
@@ -190,11 +229,17 @@ public final class Typist {
         guard let page else { return }
         busy = true
         if last != nil { takeBack(end: "") }
-        else {
+        else if let s = swiped, s.word == place().word {
+            // a swipe is taken back whole
+            for _ in s.word { page.deleteBackward() }
+            swiped = nil; gone = ""
+        } else {
+            if let c = page.before.last { gone = String(c) + gone }
             page.deleteBackward()
             if !touches.isEmpty { touches.removeLast() }
             if let r = restored, !place().word.hasPrefix(r) { restored = nil }
         }
+        goneFrom = page.before
         spaced = false; busy = false; spaceAt = .distantPast
         setCapitals(); refresh()
     }
@@ -202,16 +247,57 @@ public final class Typist {
     /// Delete held down for a while.
     public func deleteWord() {
         guard let page else { return }
-        busy = true; last = nil
+        busy = true; last = nil; swiped = nil
         let text = page.before
         var n = 0, seen = false
         for c in text.reversed() {
             if c.isWhitespace { if seen { break } } else { seen = true }
             n += 1
         }
+        gone = String(text.suffix(n)) + gone
         for _ in 0..<max(1, n) { page.deleteBackward() }
+        goneFrom = page.before
         touches = []; restored = nil; busy = false
         setCapitals(); refresh()
+    }
+
+    /// The finger slides back over delete: the last word that went returns.
+    public func bringBack() {
+        guard let page, !gone.isEmpty else { return }
+        busy = true
+        let word = gone.prefix { $0.isWhitespace } + gone.drop { $0.isWhitespace }.prefix { !$0.isWhitespace }
+        let rest = gone.dropFirst(word.count), space = rest.prefix { $0.isWhitespace }
+        page.insert(String(word + space)); gone = String(rest.dropFirst(space.count)); goneFrom = page.before
+        touches = []; busy = false
+        setCapitals(); refresh()
+    }
+
+    // MARK: Swiping
+
+    /// A line over the keys becomes a word. False if it isn't one.
+    @discardableResult public func swipe(_ path: [Touch]) -> Bool {
+        guard let page, options.swipe, !field.exact, !inWord else { return false }
+        busy = true
+        defer { busy = false; setCapitals(); refresh() }
+        var p = place()
+        let words = p.word.isEmpty ? p.words : p.words + [p.word]
+        let found = brain.swiped(path, before: words, fresh: p.word.isEmpty && p.fresh)
+        guard !found.isEmpty else { return false }
+        gone = ""
+        if !p.word.isEmpty { finish(end: " "); page.insert(" "); if shift == .on { shift = .off } }
+        else if let c = page.before.last, ".,!?:;)\u{2026}".contains(c) { page.insert(" "); setCapitals() }
+        p = place()
+        let cased = found.map { shift == .locked ? $0.uppercased() : shift == .on ? Brain.capital($0) : $0 }
+        page.insert(cased[0])
+        swiped = (cased[0], Array(cased.dropFirst())); last = nil; spaced = false; touches = []; spaceAt = .distantPast
+        if shift == .on { shift = .off; autoShift = false }
+        return true
+    }
+
+    /// From the list of emoji.
+    public func put(_ e: String) {
+        busy = true; finish(end: " "); page?.insert(e); gone = ""; last = nil; spaced = false; busy = false
+        used(e); setCapitals(); refresh()
     }
 
     private func takeBack(end: String) {
@@ -228,7 +314,19 @@ public final class Typist {
         guard let page else { return }
         busy = true
         let p = place()
+        if choice.kind != .restore { gone = "" }
         switch choice.kind {
+        case .restore:
+            // it went from before the cursor, so it goes back there
+            page.insert(gone); gone = ""
+        case .swap:
+            guard let s = swiped else { break }
+            for _ in s.word { page.deleteBackward() }
+            page.insert(choice.text)
+            swiped = (choice.text, [s.word] + s.others.filter { $0 != choice.text })
+        case .emoji:
+            if !p.word.isEmpty { finish(end: " "); page.insert(" ") }
+            page.insert(choice.text); last = nil; spaced = false; used(choice.text)
         case .back: takeBack(end: last?.end ?? "")
         case .typed:
             brain.undone(p.word); page.insert(" "); last = nil; spaced = true; tally.words += 1
@@ -245,7 +343,7 @@ public final class Typist {
 
     /// Something copied goes in as it is.
     public func paste(_ text: String) {
-        busy = true; last = nil; touches = []; restored = nil; spaced = false
+        busy = true; last = nil; touches = []; restored = nil; spaced = false; swiped = nil; gone = ""
         page?.insert(text)
         busy = false; setCapitals(); refresh()
     }
@@ -258,5 +356,5 @@ public final class Typist {
         changed()
     }
 
-    public func move(by n: Int) { last = nil; touches = []; restored = nil; page?.move(by: n) }
+    public func move(by n: Int) { last = nil; swiped = nil; gone = ""; touches = []; restored = nil; page?.move(by: n) }
 }

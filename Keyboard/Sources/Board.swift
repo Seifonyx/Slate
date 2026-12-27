@@ -10,8 +10,11 @@ final class Board: UIView, KeysViewDelegate {
 
     private let owner: Owner, clips: Clips
     private let bar = BarView(), pad = KeysView(), panel: PanelView
+    private let find = FindView()
+    private var emoji: EmojiView?, book: Emoji?, asked: String?
     private let tap = UIImpactFeedbackGenerator(style: .light)
     private let store: UserDefaults
+    private var look = Palette.night
     private var watch: Timer?, new: String?, newAt = Date.distantPast
     private var started = Date()
     private static let log = Logger(subsystem: "io.github.seifonyx.keyboard", category: "tally")
@@ -30,8 +33,8 @@ final class Board: UIView, KeysViewDelegate {
         super.init(frame: CGRect(x: 0, y: 0, width: 390, height: Board.height(landscape: false)))
         if let d = store.data(forKey: "options"), let o = try? JSONDecoder().decode(Options.self, from: d) { typist.options = o }
         if let d = store.data(forKey: "tally"), let t = try? JSONDecoder().decode(Typist.Tally.self, from: d) { typist.tally = t }
-        for v in [bar, pad, panel] { addSubview(v) }
-        panel.isHidden = true
+        for v in [bar, find, pad, panel] { addSubview(v) }
+        panel.isHidden = true; find.isHidden = true
         pad.delegate = self; pad.stage = self
         typist.changed = { [weak self] in self?.show() }
         bar.chosen = { [weak self] in self?.click(); self?.typist.choose($0) }
@@ -40,6 +43,10 @@ final class Board: UIView, KeysViewDelegate {
             guard let self, let n = self.new else { return }
             self.click(); self.new = nil; self.typist.paste(n)
         }
+        if let p = Bundle(for: Board.self).path(forResource: "emoji", ofType: "txt") { book = Emoji(path: p); typist.emoji = book }
+        typist.used = { [weak self] in self?.remember($0) }
+        find.close = { [weak self] in self?.click(); self?.endSearch() }
+        find.pick = { [weak self] e in self?.click(); self?.endSearch(); self?.typist.put(e) }
         panel.close = { [weak self] in self?.closePanel() }
         panel.insert = { [weak self] text in
             guard let self else { return }
@@ -53,11 +60,15 @@ final class Board: UIView, KeysViewDelegate {
         }
         panel.forget = { [weak self] in self?.owner.forgetEverything() }
         dress(dark: true)
+        // ready before the first swipe, and out of the way of the first key
+        let brain = typist.brain
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { brain.warmUp() }
     }
     required init?(coder: NSCoder) { nil }
 
     func dress(dark: Bool) {
         let p = dark ? Palette.night : .day
+        look = p
         backgroundColor = p.back; bar.palette = p; pad.palette = p; panel.palette = p
     }
 
@@ -72,11 +83,12 @@ final class Board: UIView, KeysViewDelegate {
         let h: CGFloat = bounds.height > 250 ? 46 : 38
         bar.frame = CGRect(x: 0, y: 0, width: bounds.width, height: h)
         pad.frame = CGRect(x: 0, y: h, width: bounds.width, height: bounds.height - h - 2)
-        panel.frame = bounds
+        panel.frame = bounds; find.frame = bar.frame; emoji?.frame = bounds
     }
 
     private func show() {
-        pad.shift = typist.shift
+        if asked != nil { return }
+        pad.shift = typist.shift; pad.swipes = typist.options.swipe && !typist.field.exact
         let word = typist.choices.contains { $0.kind != .next }
         if new != nil, word || Date().timeIntervalSince(newAt) > 180 { new = nil }
         bar.show(typist.choices, new: new)
@@ -85,8 +97,8 @@ final class Board: UIView, KeysViewDelegate {
     // MARK: Coming and going
 
     func appeared() {
-        started = Date(); pad.symbols = false; closePanel()
-        typist.arrived(); lookAtClipboard()
+        started = Date(); pad.symbols = false; closeEmoji(); endSearch(); closePanel()
+        typist.opened(); lookAtClipboard()
         watch?.invalidate()
         let t = Timer(timeInterval: 0.8, repeats: true) { [weak self] _ in self?.lookAtClipboard() }
         RunLoop.main.add(t, forMode: .common); watch = t
@@ -94,7 +106,7 @@ final class Board: UIView, KeysViewDelegate {
     }
 
     func left() {
-        watch?.invalidate(); watch = nil
+        watch?.invalidate(); watch = nil; closeEmoji(); endSearch()
         pad.letGo(); save(); note("closed")
     }
 
@@ -103,8 +115,40 @@ final class Board: UIView, KeysViewDelegate {
         if let d = try? JSONEncoder().encode(typist.tally) { store.set(d, forKey: "tally") }
     }
 
-    /// iOS is short of memory: the enlarged pictures of keys are the only thing that can go.
-    func tight() { note("low memory") }
+    /// iOS is short of memory: the emoji and what swiping needs can go. Both come back when they are used.
+    func tight() { closeEmoji(); typist.brain.coolDown(); note("low memory") }
+
+    // MARK: Emoji
+
+    private var recent: [String] {
+        get { store.stringArray(forKey: "recent emoji") ?? [] }
+        set { store.set(newValue, forKey: "recent emoji") }
+    }
+    private func remember(_ e: String) { recent = Array(([e] + recent.filter { $0 != e }).prefix(24)) }
+
+    private func openEmoji() {
+        guard emoji == nil, let book else { return }
+        let v = EmojiView(book: book, recent: recent, palette: look)
+        v.pick = { [weak self] in self?.typist.put($0) }
+        v.press = { [weak self] in self?.click() }
+        v.close = { [weak self] in self?.closeEmoji() }
+        v.delete = { [weak self] in self?.typist.delete() }
+        v.search = { [weak self] in self?.closeEmoji(); self?.search("") }
+        v.frame = bounds; addSubview(v); emoji = v
+    }
+    private func closeEmoji() { emoji?.removeFromSuperview(); emoji = nil }
+
+    /// The keys type into the search until something is chosen.
+    private func search(_ text: String) {
+        asked = text; pad.swipes = false; pad.symbols = false; pad.shift = .off
+        find.isHidden = false; bar.isHidden = true
+        find.show(text, text.isEmpty ? recent : book?.find(text) ?? [], look)
+    }
+    private func endSearch() {
+        guard asked != nil else { return }
+        asked = nil; find.isHidden = true; bar.isHidden = false
+        typist.arrived()
+    }
 
     func add(names: Set<String>, shortcuts: [String: String]) { owner.names = names; owner.shortcuts = shortcuts }
 
@@ -164,7 +208,20 @@ final class Board: UIView, KeysViewDelegate {
     func keysDown(_ key: Key) { click() }
 
     func keys(_ view: KeysView, pressed key: Key, touch: Touch?) {
+        if let a = asked {
+            switch key {
+            case .text(let s): search(a + s)
+            case .space: search(a + " ")
+            case .symbols: pad.symbols = true
+            case .letters: pad.symbols = false
+            case .enter: if let e = book?.find(a).first { endSearch(); typist.put(e) } else { endSearch() }
+            case .emoji: endSearch(); openEmoji()
+            case .shift, .delete, .globe: break
+            }
+            return
+        }
         switch key {
+        case .emoji: openEmoji()
         case .text(let s): typist.type(s, touch: touch)
         case .space: typist.space(); pad.symbols = false
         case .enter: typist.type("\n"); enter()
@@ -175,6 +232,11 @@ final class Board: UIView, KeysViewDelegate {
         }
     }
 
-    func keysDelete(words: Bool) { if words { typist.deleteWord() } else { typist.delete() } }
-    func keysMove(by n: Int) { typist.move(by: n) }
+    func keysDelete(words: Bool) {
+        if let a = asked { search(words ? "" : String(a.dropLast())); return }
+        if words { typist.deleteWord() } else { typist.delete() }
+    }
+    func keysMove(by n: Int) { if asked == nil { typist.move(by: n) } }
+    func keysBringBack() { if asked == nil { typist.bringBack() } }
+    func keysSwiped(_ path: [Touch]) -> Bool { asked == nil && typist.swipe(path) }
 }

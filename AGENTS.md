@@ -13,7 +13,7 @@ that fixes English and leaves Franko alone, a clipboard. The name is in `ci/name
 
 ## Map
 - `Engine/Sources`: no UIKit, runs anywhere. `Brain` decides what was meant, `WordFile` reads words.bin, `Franko` is how words sound,
-  `Owner` what it learned, `Typist` turns keys into text (undo, capitals, full stops), `Clips` the clipboard's list, `Keys` where keys are.
+  `Swipe` reads a word from a line, `Emoji` finds emoji, `Owner` what it learned, `Typist` turns keys into text (undo, capitals, full stops), `Clips` the clipboard's list, `Keys` where keys are.
 - `Keyboard/Sources`: `Board` is the whole keyboard, `KeysView` the touches, `BarView`, `PanelView` (clipboard and settings).
   `Keyboard/Extension` is what iOS starts.
 - `Host`: an app for the tests only. `-real YES` uses the installed extension, otherwise the board is shown directly.
@@ -30,7 +30,7 @@ that fixes English and leaves Franko alone, a clipboard. The name is in `ci/name
 - Engine, on this PC in 20 seconds: `wsl -d Ubuntu -- bash /mnt/d/Development/Projects/Keyboard/Engine/test.sh -v` (Git Bash:
   `MSYS_NO_PATHCONV=1`). It uses the Swift that is already in that Ubuntu. UIKit can't be checked here, only read:
   `swiftc -frontend -parse`.
-- After changing `data/` or `tools/`: `python -X utf8 tools/build_lexicon.py`.
+- After changing `data/` or `tools/`: `python -X utf8 tools/build_lexicon.py`, and `tools/build_emoji.py` for the emoji.
 - Everything else: push. `.github/workflows/build.yml` runs `ci/ci.sh` on a Mac; the artifact `results` has `summary.txt`, the tests'
   pictures and `Keyboard.appex.zip`.
 - A word that was changed wrongly on the phone: add the message to `Engine/Tests/franko-chats.txt` first, then fix it.
