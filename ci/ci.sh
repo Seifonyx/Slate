@@ -55,6 +55,36 @@ if [ $SIMBUILD = yes ]; then
     # numbers only (Board.note): how much memory it takes, and how often iOS started it
     limit 60 xcrun simctl spawn "$SIM" log show --last 30m --style compact --predicate 'subsystem == "io.github.seifonyx.keyboard"' > "$RES/keyboard-log.txt" 2>&1
     limit 90 xcrun xcresulttool export attachments --path "$RES/tests.xcresult" --output-path "$RES/pictures" > /dev/null 2>&1
+    # which name shows as Slate alone
+    n=0
+    while IFS= read -r v; do
+        n=$((n + 1)); X=$APP/PlugIns/Keyboard.appex/Info.plist
+        python3 - "$X" "$APP/Info.plist" "$v" <<'PY'
+import plistlib, sys
+x, a, v = sys.argv[1:]
+p = plistlib.load(open(x, "rb")); h = plistlib.load(open(a, "rb"))
+h["CFBundleDisplayName"] = "Tandem"; h["CFBundleName"] = "Host"
+p["CFBundleDisplayName"] = "Slate"
+if v == "newline": p["CFBundleDisplayName"] = "Slate\n"
+elif v == "separator": p["CFBundleDisplayName"] = "Slate\u2028"
+elif v == "wide": p["CFBundleDisplayName"] = "Slate" + "\u2003" * 40
+elif v == "bundlename": h["CFBundleName"] = "Slate"
+elif v == "same": h["CFBundleDisplayName"] = "Slate"
+plistlib.dump(p, open(x, "wb")); plistlib.dump(h, open(a, "wb"))
+PY
+        limit 90 xcrun simctl install "$SIM" "$APP"
+        limit 240 xcodebuild test-without-building -xctestrun "$(ls build/sim/Build/Products/*.xctestrun | head -1)" -destination "id=$SIM" -only-testing:HostTests/KeyboardTests/testName \
+            -resultBundlePath "$RES/name-$n.xcresult" > "$RES/name-$v.txt" 2>&1 < /dev/null
+        limit 60 xcrun xcresulttool export attachments --path "$RES/name-$n.xcresult" --output-path "$RES/name-$v" > /dev/null 2>&1; rm -rf "$RES/name-$n.xcresult"
+        say "name $v: $(grep -E '^  a name' "$RES/name-$v.txt" | grep -i slate | head -2 | tr '\n' ' ')"
+    done <<'V'
+plain
+newline
+separator
+wide
+bundlename
+same
+V
     cp "$HOME/Library/Logs/DiagnosticReports/"{Host,Keyboard}*.ips "$RES/" 2>/dev/null && say "crash checks: a crash report was written -- FAIL"
 fi
 wait $ENGINE; grep -E "checks|wrong|error|changed" "$RES/engine.txt" | tee -a "$RES/summary.txt"
