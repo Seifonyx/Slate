@@ -5,13 +5,26 @@ public final class Clips {
     public struct Clip: Codable, Equatable { public var text: String, at: Date, pinned = false }
     public private(set) var all = [Clip]()
     private let url: URL?
+    /// The file is there but closed, because the phone is locked: writing now would lose what is in it.
+    private var isShut = false
     static let most = 50, longest = 20_000, days = 7.0
 
     public init(url: URL?) {
         self.url = url
-        if let url, let d = try? Data(contentsOf: url), let c = try? JSONDecoder().decode([Clip].self, from: d) { all = c }
+        read()
+    }
+
+    private func read() {
+        isShut = false
+        if let url, FileManager.default.fileExists(atPath: url.path) {
+            guard let d = try? Data(contentsOf: url) else { isShut = true; return }
+            if let c = try? JSONDecoder().decode([Clip].self, from: d) { all = c + all.filter { n in !c.contains { $0.text == n.text } } }
+        }
         tidy(now: Date())
     }
+
+    /// The keyboard opens: old ones go, and a file that couldn't be read is tried again.
+    public func wake() { if isShut { read() } else { tidy(now: Date()) } }
 
     /// Pinned ones first, as the list shows them.
     public var listed: [Clip] { all.filter(\.pinned) + all.filter { !$0.pinned } }
@@ -53,7 +66,7 @@ public final class Clips {
     }
 
     private func save() {
-        guard let url, let d = try? JSONEncoder().encode(all) else { return }
+        guard !isShut, let url, let d = try? JSONEncoder().encode(all) else { return }
         #if os(Linux)
         try? d.write(to: url, options: .atomic)
         #else

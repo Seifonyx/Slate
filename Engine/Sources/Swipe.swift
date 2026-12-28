@@ -137,5 +137,14 @@ extension Brain {
 
     /// Builds what swiping needs, away from the first swipe.
     public func warmUp() { if swipe == nil { swipe = Swipe(file: file) } }
+    /// The same without holding up a key: it only reads the file, which never changes.
+    public func warmUpAside() {
+        guard swipe == nil else { return }
+        let file = self.file
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            let s = Swipe(file: file)
+            DispatchQueue.main.async { [weak self] in if let self, self.swipe == nil { self.swipe = s } }
+        }
+    }
     public func coolDown() { swipe = nil }
 }

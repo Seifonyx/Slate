@@ -6,11 +6,11 @@ final class Board: UIView, KeysViewDelegate {
     let typist: Typist
     var hasAccess = false
     /// Set before `dress`: iOS's own tray shows behind the keys.
-    var onTray = false
+    var onTray = false { didSet { isDark = nil } }
     /// Return was pressed in a field where it does something else than a new line.
     var enter: () -> Void = {}
 
-    private let owner: Owner, clips: Clips
+    private let owner: Owner, clips: Clips, diary: Diary
     private let bar = BarView(), pad = KeysView(), panel: PanelView
     private let find = FindView()
     private var emoji: EmojiView?, book: Emoji?, asked: String?
@@ -18,21 +18,21 @@ final class Board: UIView, KeysViewDelegate {
     private let store: UserDefaults
     private var look = Palette.night
     private var watch: Timer?, new: String?, newAt = Date.distantPast
-    private var started = Date()
+    private let born = Date()
+    private var isShown = false, isDark: Bool?, ticks = 0
     private static let log = Logger(subsystem: "io.github.seifonyx.keyboard", category: "tally")
 
     static func height(landscape: Bool) -> CGFloat { landscape ? 204 : 292 }
 
     /// `folder`: where the learned words and the copies are kept.
     init?(folder: URL, store: UserDefaults = .standard) {
-        guard let path = Bundle(for: Board.self).path(forResource: "words", ofType: "bin"), let file = WordFile(path: path) else { return nil }
-        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        owner = Owner(url: folder.appendingPathComponent("words.json"))
-        clips = Clips(url: folder.appendingPathComponent("clips.json"))
-        typist = Typist(brain: Brain(file: file, owner: owner))
+        guard let kept = Kept.get(folder) else { return nil }
+        owner = kept.owner; clips = kept.clips; diary = Diary(store: store)
+        typist = Typist(brain: kept.brain)
         panel = PanelView(clips: clips)
         self.store = store
         super.init(frame: CGRect(x: 0, y: 0, width: 390, height: Board.height(landscape: false)))
+        Kept.boards += 1
         if let d = store.data(forKey: "options"), let o = try? JSONDecoder().decode(Options.self, from: d) { typist.options = o }
         if let d = store.data(forKey: "tally"), let t = try? JSONDecoder().decode(Typist.Tally.self, from: d) { typist.tally = t }
         for v in [bar, find, pad, panel] { addSubview(v) }
@@ -45,7 +45,7 @@ final class Board: UIView, KeysViewDelegate {
             guard let self, let n = self.new else { return }
             self.click(); self.new = nil; self.typist.paste(n)
         }
-        if let p = Bundle(for: Board.self).path(forResource: "emoji", ofType: "txt") { book = Emoji(path: p); typist.emoji = book }
+        book = kept.book; typist.emoji = book
         typist.used = { [weak self] in self?.remember($0) }
         find.close = { [weak self] in self?.click(); self?.endSearch() }
         find.pick = { [weak self] e in self?.click(); self?.endSearch(); self?.typist.put(e) }
@@ -64,11 +64,15 @@ final class Board: UIView, KeysViewDelegate {
         dress(dark: true)
         // ready before the first swipe, and out of the way of the first key
         let brain = typist.brain
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { brain.warmUp() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { brain.warmUpAside() }
     }
     required init?(coder: NSCoder) { nil }
+    deinit { watch?.invalidate(); Kept.boards -= 1 }
 
     func dress(dark: Bool) {
+        // asked at every letter, and painting all keys takes a moment
+        if isDark == dark { return }
+        isDark = dark
         var p = dark ? Palette.night : .day
         // not quite clear: iOS lets touches fall through what is, and the gaps between the keys would be dead
         if onTray { p.ground = UIColor(white: dark ? 0 : 1, alpha: 0.02) }
@@ -107,15 +111,33 @@ final class Board: UIView, KeysViewDelegate {
     // MARK: Coming and going
 
     func appeared() {
-        started = Date(); pad.symbols = false; closeEmoji(); endSearch(); closePanel()
+        isShown = true; clips.wake()
+        pad.symbols = false; closeEmoji(); endSearch(); closePanel()
         typist.opened(); lookAtClipboard()
         watch?.invalidate()
-        let t = Timer(timeInterval: 0.8, repeats: true) { [weak self] _ in self?.lookAtClipboard() }
+        let t = Timer(timeInterval: 0.8, repeats: true) { [weak self] _ in self?.tick() }
         RunLoop.main.add(t, forMode: .common); watch = t
-        note("opened")
+        if diary.opened(Board.memory()) { note("the one before ended while it was open, at \(diary.ends.mb) MB") }
+        note("opened, \(Kept.boards) at once, ready in \(Int(Date().timeIntervalSince(born) * 1000)) ms")
+        // proof that there is something to see, and a second try if there isn't
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.lookAtItself() }
+    }
+
+    private func lookAtItself() {
+        guard isShown else { return }
+        if pad.isDrawn, bounds.height > 150, window != nil { return }
+        note("nothing to see: \(Int(bounds.width))x\(Int(bounds.height)), keys \(pad.isDrawn), on screen \(window != nil)")
+        superview?.setNeedsUpdateConstraints(); superview?.setNeedsLayout(); setNeedsLayout(); pad.setNeedsLayout()
+        superview?.layoutIfNeeded(); layoutIfNeeded(); uncover()
+    }
+
+    private func tick() {
+        lookAtClipboard(); ticks += 1
+        if ticks % 4 == 0 { diary.still(Board.memory()) }
     }
 
     func left() {
+        isShown = false; diary.closed()
         watch?.invalidate(); watch = nil; closeEmoji(); endSearch()
         pad.letGo(); save(); note("closed")
     }
@@ -181,11 +203,12 @@ final class Board: UIView, KeysViewDelegate {
     /// iOS tells how often the clipboard has changed without asking anyone. Its text is read once for each change.
     private func lookAtClipboard() {
         guard hasAccess, !reading else { return }
-        let count = UIPasteboard.general.changeCount
-        guard count != store.integer(forKey: "clipboard") else { return }
-        store.set(count, forKey: "clipboard"); reading = true
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            let b = UIPasteboard.general
+        let last = store.integer(forKey: "clipboard"); reading = true
+        // all of it aside: another process answers, and the keys don't wait for it
+        DispatchQueue.global(qos: .userInitiated).async { [weak self, store] in
+            let b = UIPasteboard.general, count = b.changeCount
+            guard count != last else { DispatchQueue.main.async { self?.reading = false }; return }
+            store.set(count, forKey: "clipboard")
             // password managers mark what nobody should keep
             let secret = b.types.contains { $0.hasPrefix("org.nspasteboard.Concealed") || $0.hasPrefix("org.nspasteboard.Transient") }
             let text = secret || !b.hasStrings ? nil : b.string
@@ -202,7 +225,7 @@ final class Board: UIView, KeysViewDelegate {
     private func openPanel() {
         let t = typist.tally
         panel.open(options: typist.options, access: hasAccess, learned: owner.wordCount,
-                   facts: "\(t.words) words typed, \(t.fixed) corrected, \(t.takenBack) taken back. \(owner.wordCount) learned. \(Board.memory()) MB in use. Nothing you type or copy leaves this iPhone.")
+                   facts: "\(t.words) words typed, \(t.fixed) corrected, \(t.takenBack) taken back. \(owner.wordCount) learned. \(Board.memory()) MB in use\(diary.ends.times == 0 ? "" : ", ended while open \(diary.ends.times)x, last at \(diary.ends.mb) MB"). Nothing you type or copy leaves this iPhone.")
         panel.isHidden = false; bringSubviewToFront(panel); uncover()
     }
 

@@ -5,14 +5,21 @@ final class KeyboardViewController: UIInputViewController, Page {
     private final class Back: UIInputView, UIInputViewAudioFeedback { var enableInputClicksWhenVisible: Bool { true } }
 
     private var board: Board?
-    private var tall: NSLayoutConstraint?
+    private var tall: NSLayoutConstraint?, back: UIInputView?
     private let globe = UIButton(type: .custom)
 
     override func viewDidLoad() {
         super.viewDidLoad()
         let back = Back(frame: CGRect(x: 0, y: 0, width: 390, height: Board.height(landscape: false)), inputViewStyle: .keyboard)
         back.allowsSelfSizing = true
-        inputView = back
+        inputView = back; self.back = back
+        setUp()
+        // iOS wants the touch itself for its list of keyboards
+        globe.addTarget(self, action: #selector(handleInputModeList(from:with:)), for: .allTouchEvents)
+    }
+
+    private func setUp() {
+        guard board == nil, let back else { return }
         let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Keyboard")
         guard let board = Board(folder: folder) else { return }
         self.board = board
@@ -23,8 +30,6 @@ final class KeyboardViewController: UIInputViewController, Page {
         h.priority = UILayoutPriority(999); tall = h
         NSLayoutConstraint.activate([board.leadingAnchor.constraint(equalTo: back.leadingAnchor), board.trailingAnchor.constraint(equalTo: back.trailingAnchor),
                                      board.topAnchor.constraint(equalTo: back.topAnchor), board.bottomAnchor.constraint(equalTo: back.bottomAnchor), h])
-        // iOS wants the touch itself for its list of keyboards
-        globe.addTarget(self, action: #selector(handleInputModeList(from:with:)), for: .allTouchEvents)
         globe.isHidden = true; board.addSubview(globe)
         requestSupplementaryLexicon { [weak self] lexicon in
             var names = Set<String>(), shortcuts = [String: String]()
@@ -38,6 +43,7 @@ final class KeyboardViewController: UIInputViewController, Page {
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
+        setUp()
         board?.hasAccess = hasFullAccess
         adapt(); board?.appeared()
     }

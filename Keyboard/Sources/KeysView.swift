@@ -69,6 +69,9 @@ final class KeysView: UIView {
         if abs(keys.width - bounds.width) > 0.5 || abs(keys.height - bounds.height) > 0.5 { build() }
     }
 
+    /// The keys are there, and inside of it.
+    var isDrawn: Bool { bounds.height > 80 && caps.count > 20 && (caps.last?.frame.maxY ?? 0) <= bounds.height + 1 }
+
     // MARK: Drawing
 
     private func build() {
