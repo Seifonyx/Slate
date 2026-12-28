@@ -20,6 +20,11 @@ final class KeyboardTests: XCTestCase {
         XCTAssertTrue(wrong.isEmpty, wrong.joined(separator: "; "))
     }
     private var text: String { app.textViews["paper"].value as? String ?? "" }
+    /// An installed keyboard writes from another process: the page has it a moment later.
+    private func reads(_ want: String) -> Bool {
+        for _ in 0..<20 { if text == want { return true }; usleep(150_000) }
+        return false
+    }
     private func any(_ id: String) -> XCUIElement { app.descendants(matching: .any).matching(identifier: id).firstMatch }
     /// All keys from one look at the screen: asking for each takes a second.
     private func learnPlaces() throws {
@@ -182,10 +187,10 @@ final class KeyboardTests: XCTestCase {
             print("  iOS asked before the clipboard was read: \(asked)")
             check("the copy is offered", any("bar-0").waitForExistence(timeout: 4) && any("bar-0").label.hasPrefix("Paste"))
             try learnPlaces(); press("ezayak tomorow ")
-            check("it types into another app", text == "Ezayak tomorrow ", text)
-            press("<"); check("and takes a correction back", text == "Ezayak tomorow", text)
+            check("it types into another app", reads("Ezayak tomorrow "), text)
+            press("<"); check("and takes a correction back", reads("Ezayak tomorow"), text)
             let t = places["key-t"]!, g = places["key-g"]!, n = text.count
-            point(CGPoint(x: t.x + 1, y: (t.y + g.y) / 2)).tap(); check("the gaps between the keys work", text.count == n + 1, text); press("<")
+            point(CGPoint(x: t.x + 1, y: (t.y + g.y) / 2)).tap(); usleep(700_000); check("the gaps between the keys work", text.count == n + 1, text); press("<")
             press(" so "); draw("or"); sleep(1); check("a line becomes a word", text.count > 19, text); picture("7-installed-typed")
             any("key-emoji").tap(); check("the emoji open", any("emoji-0-0").waitForExistence(timeout: 4)); picture("29-installed-emoji"); any("emoji-back").tap(); sleep(1)
             any("bar-clipboard").tap(); any("panel-settings").tap(); sleep(1)
@@ -196,8 +201,9 @@ final class KeyboardTests: XCTestCase {
         end("Installed keyboard")
     }
 
-    /// Switched away and back again and again, and out of the app and in: it has to be there each time. Runs after testInstalled, which adds it.
-    func testInstalledAgain() throws {
+    /// Switched away and back again and again, and out of the app and in: it has to be there each time. XCTest goes by the
+    /// alphabet, and testInstalled, which adds the keyboard, has to come first.
+    func testReturning() throws {
         open("-real", "YES"); app.textViews["paper"].tap()
         func arrives(_ most: Int) -> Int? {
             for n in 0...most {
