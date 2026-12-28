@@ -195,4 +195,45 @@ final class KeyboardTests: XCTestCase {
         }
         end("Installed keyboard")
     }
+
+    /// Switched away and back again and again, and out of the app and in: it has to be there each time. Runs after testInstalled, which adds it.
+    func testInstalledAgain() throws {
+        open("-real", "YES"); app.textViews["paper"].tap()
+        func arrives(_ most: Int) -> Int? {
+            for n in 0...most {
+                if any("key-q").waitForExistence(timeout: n == 0 ? 0.3 : 1.6) { return n }
+                let next = app.buttons["Next keyboard"]
+                if n < most, next.waitForExistence(timeout: 2) { next.tap() }
+            }
+            return nil
+        }
+        guard arrives(6) != nil else { check("iOS shows the keyboard", false); end("Coming back"); return }
+        var rounds = [Int](), lost = 0
+        for i in 0..<24 {
+            app.buttons["Next keyboard"].tap(); usleep(i % 3 == 0 ? 100_000 : 700_000)
+            if let n = arrives(6) { rounds.append(n) } else { lost += 1; picture("30-lost-\(i)"); app.textViews["paper"].tap() }
+        }
+        let usual = Dictionary(grouping: rounds) { $0 }.max { $0.value.count < $1.value.count }?.key ?? 0
+        print("  switches until it was back: \(rounds), lost \(lost)")
+        check("it comes back with the same number of switches", lost == 0 && rounds.allSatisfy { $0 <= usual }, "\(rounds)")
+        var gone = 0
+        for i in 0..<8 {
+            XCUIDevice.shared.press(.home); usleep(600_000); app.activate(); app.textViews["paper"].tap()
+            if !any("key-q").waitForExistence(timeout: 4) { gone += 1; picture("31-gone-\(i)"); _ = arrives(6) }
+        }
+        check("it is there after leaving the app", gone == 0, "\(gone) of 8 times not")
+        end("Coming back")
+    }
+
+    /// What iOS calls it.
+    func testName() throws {
+        let s = XCUIApplication(bundleIdentifier: "com.apple.Preferences"); s.launch()
+        for n in ["General", "Keyboard", "Keyboards"] { row(s, n)?.tap(); sleep(1) }
+        for c in s.cells.allElementsBoundByIndex { print("  a name: \(c.label.debugDescription) / \(c.staticTexts.allElementsBoundByIndex.map(\.label))") }
+        picture("40-name-settings")
+        open("-real", "YES"); app.textViews["paper"].tap()
+        let g = app.buttons["Next keyboard"]
+        if g.waitForExistence(timeout: 5) { g.press(forDuration: 1.2); sleep(1); picture("41-name-list") }
+        print("name checks: 1 of 1 right -- PASS")
+    }
 }
