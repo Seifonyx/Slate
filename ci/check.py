@@ -14,7 +14,7 @@ size = sum(os.path.getsize(os.path.join(d, f)) for d, _, fs in os.walk(x) for f 
 checks = {
     "it is a keyboard": ext.get("NSExtensionPointIdentifier") == "com.apple.keyboard-service",
     "it is Tandem's": info["CFBundleIdentifier"] == "com.kdt.livecontainer.Keyboard",
-    "it has its name": info["CFBundleDisplayName"] == name,
+    "it has its name, alone on its line": info["CFBundleDisplayName"] == name + "\n",
     "it asks for full access, for the clipboard": ext.get("NSExtensionAttributes", {}).get("RequestsOpenAccess") is True,
     "its first class has a name iOS can find": ext.get("NSExtensionPrincipalClass") == "KeyboardExtension.KeyboardViewController",
     "the words are in it": os.path.getsize(os.path.join(x, "words.bin")) > 5_000_000,

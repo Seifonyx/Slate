@@ -203,7 +203,7 @@ final class KeyboardTests: XCTestCase {
         app.textViews["paper"].tap()
         for _ in 0..<4 where !any("key-q").waitForExistence(timeout: 5) {
             let next = app.buttons["Next keyboard"]
-            if next.exists { next.tap() } else { print("  no globe: " + app.buttons.allElementsBoundByIndex.map(\.label).joined(separator: ", ")) }
+            if next.exists { next.tap() } else { print("  no keyboard at all, tapped again"); app.textViews["paper"].tap() }
         }
         picture("6-installed")
         check("iOS shows the keyboard", any("key-q").exists)
@@ -223,6 +223,10 @@ final class KeyboardTests: XCTestCase {
             for _ in 0..<2 { app.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.88)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.7))) }
             let facts = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'MB in use'")).firstMatch
             print("  \(facts.exists ? facts.label : "no facts")"); picture("28-facts")
+            let high = any("set-height").buttons["High"], low = any("panel").frame.height
+            if high.waitForExistence(timeout: 3) { high.tap(); sleep(1); picture("32-installed-high") }
+            check("the keys can be made higher", any("panel").frame.height > low + 20, "\(low) \(any("panel").frame.height)")
+            any("set-height").buttons["Normal"].tap(); sleep(1); check("and normal again", abs(any("panel").frame.height - low) < 1)
         }
         end("Installed keyboard")
     }
@@ -261,11 +265,15 @@ final class KeyboardTests: XCTestCase {
     func testName() throws {
         let s = XCUIApplication(bundleIdentifier: "com.apple.Preferences"); s.launch()
         for n in ["General", "Keyboard", "Keyboards"] { row(s, n)?.tap(); sleep(1) }
+        let names = s.cells.allElementsBoundByIndex.map(\.label)
+        check("iOS lists it", names.contains { $0.hasPrefix("Slate") })
+        // the app's name comes after the line break, where nobody sees it
+        check("by its own name only", !names.contains { $0.hasPrefix("Slate \u{2014}") }, "\(names)")
         for c in s.cells.allElementsBoundByIndex { print("  a name: \(c.label.debugDescription) / \(c.staticTexts.allElementsBoundByIndex.map(\.label))") }
         picture("40-name-settings")
         open("-real", "YES"); app.textViews["paper"].tap()
         let g = app.buttons["Next keyboard"]
         if g.waitForExistence(timeout: 5) { g.press(forDuration: 1.2); sleep(1); picture("41-name-list") }
-        print("name checks: 1 of 1 right -- PASS")
+        end("Name")
     }
 }

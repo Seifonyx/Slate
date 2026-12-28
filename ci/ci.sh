@@ -50,10 +50,20 @@ if [ $SIMBUILD = yes ]; then
     limit 60 xcrun simctl spawn "$SIM" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true
     limit 900 xcodebuild test-without-building -xctestrun "$(ls build/sim/Build/Products/*.xctestrun | head -1)" -destination "id=$SIM" \
         -resultBundlePath "$RES/tests.xcresult" > "$RES/tests.txt" 2>&1 < /dev/null
-    grep -E "checks: |WRONG|Settings: |MB in use|iOS asked|the line became|keyboard begins|error: -\[|Fatal|crash" "$RES/tests.txt" | sort -u | cut -c1-400 | tee -a "$RES/summary.txt"
-    for t in "Typing on the screen" "Holding keys" "Clipboard" "Installed keyboard" "Swiping" "Emoji" "Your words and phrases" "Coming back"; do grep -q "^$t checks" "$RES/tests.txt" || say "$t checks: no result -- FAIL"; done
+    grep -E "checks: |WRONG|switches until|no keyboard at all|Settings: |MB in use|iOS asked|the line became|keyboard begins|error: -\[|Fatal|crash" "$RES/tests.txt" | sort -u | cut -c1-400 | tee -a "$RES/summary.txt"
+    for t in "Typing on the screen" "Holding keys" "Clipboard" "Installed keyboard" "Swiping" "Emoji" "Your words and phrases" "Name" "Coming back"; do grep -q "^$t checks" "$RES/tests.txt" || say "$t checks: no result -- FAIL"; done
     # numbers only (Board.note): how much memory it takes, and how often iOS started it
     limit 60 xcrun simctl spawn "$SIM" log show --last 30m --style compact --predicate 'subsystem == "io.github.seifonyx.keyboard"' > "$RES/keyboard-log.txt" 2>&1
+    # nothing of the ones before may stay: iOS ends a keyboard that grows with every switch
+    python3 - "$RES/keyboard-log.txt" <<'PY' | tee -a "$RES/summary.txt"
+import re, sys
+t = [l for l in open(sys.argv[1]) if " Keyboard[" in l]
+n = [int(x) for l in t for x in re.findall(r"(\d+) at once", l)]
+mb = [int(x) for l in t for x in re.findall(r"opened.*: (\d+) MB", l)]
+ok = [len(n) > 25, max(n, default=99) <= 2, len(mb) > 9 and max(mb[-5:]) <= max(mb[2:5]) + 12]
+print(f"  opened {len(n)} times, {max(n, default=0)} at once at most, {mb[2:5]} MB at first and {mb[-5:]} at the end")
+print(f"Memory checks: {sum(ok)} of 3 right -- {'PASS' if all(ok) else 'FAIL'}")
+PY
     limit 90 xcrun xcresulttool export attachments --path "$RES/tests.xcresult" --output-path "$RES/pictures" > /dev/null 2>&1
     cp "$HOME/Library/Logs/DiagnosticReports/"{Host,Keyboard}*.ips "$RES/" 2>/dev/null && say "crash checks: a crash report was written -- FAIL"
 fi

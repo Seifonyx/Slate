@@ -46,7 +46,7 @@ targets:
     info:
       path: build/Keyboard-Info.plist
       properties:
-        CFBundleDisplayName: $(KEYBOARD_NAME)
+        CFBundleDisplayName: "$(KEYBOARD_NAME)\n" # iOS puts " — Tandem" after it: on a second line, which it never shows
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSExtension:

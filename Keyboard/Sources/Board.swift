@@ -256,8 +256,6 @@ final class Board: UIView, KeysViewDelegate {
         typist.arrived()
     }
 
-    func add(names: Set<String>, shortcuts: [String: String]) { owner.names = names; owner.shortcuts = shortcuts }
-
     /// Numbers only. What is typed or copied never gets into a log.
     private func note(_ what: String) {
         let t = typist.tally, mb = Board.memory()

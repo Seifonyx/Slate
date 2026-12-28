@@ -31,6 +31,6 @@ with zipfile.ZipFile(out) as z:
     bad = z.testzip()
     parts = sorted({n.split("/")[3] for n in z.namelist() if n.startswith("Payload/LiveContainer.app/PlugIns/") and n.count("/") > 3})
     mode = z.getinfo(INSIDE + ext["CFBundleExecutable"]).external_attr >> 16
-print(f"Tandem {app['CFBundleShortVersionString']} with {ext['CFBundleDisplayName']} {ext['CFBundleShortVersionString']}: {kept} files kept, {added} added, "
+print(f"Tandem {app['CFBundleShortVersionString']} with {ext['CFBundleDisplayName'].strip()} {ext['CFBundleShortVersionString']}: {kept} files kept, {added} added, "
       f"{'whole' if bad is None else 'DAMAGED at ' + bad}, the keyboard can {'' if mode & 0o111 else 'NOT '}be started")
 print("extensions:", ", ".join(parts), "=", len(parts) + 1, "App IDs")

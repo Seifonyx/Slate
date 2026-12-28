@@ -36,7 +36,7 @@ final class Sheet: UIViewController, UITextViewDelegate, Page {
         let back = Back(frame: CGRect(x: 0, y: 0, width: view.bounds.width, height: Board.height(landscape: false)), inputViewStyle: .keyboard)
         back.allowsSelfSizing = true
         b.frame = back.bounds; b.autoresizingMask = [.flexibleWidth, .flexibleHeight]; back.addSubview(b)
-        b.resized = { [weak b, weak back] in if let b { back?.tall = b.height(landscape: false) } }
+        b.resized = { [weak b, weak back, unowned self] in if let b { back?.tall = b.height(landscape: false); self.paper.reloadInputViews() } }
         b.typist.page = self; b.hasAccess = true; b.dress(dark: !d.bool(forKey: "light")); b.typist.field = Field(paper)
         paper.inputView = back; board = b
     }

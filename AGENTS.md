@@ -17,7 +17,8 @@ that fixes English and leaves Franko alone, a clipboard. The name is in `ci/name
 - `Keyboard/Sources`: `Board` is the whole keyboard, `KeysView` the touches, `BarView`, `PanelView` (clipboard and settings).
   `FindView` is the line the keys write into for the keyboard itself: emoji and clipboard search, a new word, a new phrase (`Board.Ask`).
   `Kept` is read once and shared by every keyboard iOS makes in one process; `Diary` counts the times iOS ended it while it was open.
-  `Keyboard/Extension` is what iOS starts.
+  `Keyboard/Extension` is what iOS starts. iOS keeps every controller it makes, one per switch, so each has a `Board` only while it is
+  seen. The Mac's "Memory checks" fail when more than two are there at once, or when the memory grows with the switches.
 - `Host`: an app for the tests only. `-real YES` uses the installed extension, otherwise the board is shown directly.
 - `data/franko.txt`, `chat.txt`, `capitals.txt` and `tools/` make `Engine/Resources/words.bin`. The lists in `downloads/` aren't in git.
 
@@ -50,5 +51,6 @@ that fixes English and leaves Franko alone, a clipboard. The name is in `ci/name
 - `python tools/into_tandem.py <Tandem.ipa> <Keyboard.appex.zip> <out.ipa>` puts it in. Every later Tandem .ipa needs this too, or
   the update takes the keyboard away.
 - The clipboard and the vibration need Allow Full Access, which iOS gives no other way.
-- Under Add New Keyboard iOS lists it by the app's name (Tandem); after that it is "Slate — Tandem".
+- Under Add New Keyboard iOS lists it by the app's name (Tandem); after that it is "Slate" and " — Tandem". The line break at the end of
+  its name (`project.yml`) puts the second part on a line iOS never shows (tried with five others, iOS 26.5, 29 December 2026).
 - Installed, `Board.onTray` lets iOS's rounded tray show. The ground stays 2% opaque: touches fall through clear places.

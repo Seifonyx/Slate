@@ -6,6 +6,7 @@ final class KeyboardViewController: UIInputViewController, Page {
 
     private var board: Board?
     private var tall: NSLayoutConstraint?, back: UIInputView?
+    private static var lexiconAsked = false
     private let globe = UIButton(type: .custom)
 
     override func viewDidLoad() {
@@ -13,11 +14,15 @@ final class KeyboardViewController: UIInputViewController, Page {
         let back = Back(frame: CGRect(x: 0, y: 0, width: 390, height: Board.height(landscape: false)), inputViewStyle: .keyboard)
         back.allowsSelfSizing = true
         inputView = back; self.back = back
-        setUp()
+        let h = back.heightAnchor.constraint(equalToConstant: Board.height(landscape: false))
+        h.priority = UILayoutPriority(999); h.isActive = true; tall = h
         // iOS wants the touch itself for its list of keyboards
         globe.addTarget(self, action: #selector(handleInputModeList(from:with:)), for: .allTouchEvents)
     }
 
+    /// Only when it is about to be seen, and thrown away when it no longer is: iOS makes one of these at every switch, sometimes one
+    /// that is never shown, and doesn't let go of
+    /// the old ones. 35 were there after 34 switches (simulator, 29 December 2026), and with all their words each that was 175 MB.
     private func setUp() {
         guard board == nil, let back else { return }
         let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Keyboard")
@@ -27,18 +32,21 @@ final class KeyboardViewController: UIInputViewController, Page {
         board.resized = { [weak self] in self?.setHeight() }
         board.translatesAutoresizingMaskIntoConstraints = false
         back.addSubview(board)
-        let h = back.heightAnchor.constraint(equalToConstant: board.height(landscape: false))
-        h.priority = UILayoutPriority(999); tall = h
         NSLayoutConstraint.activate([board.leadingAnchor.constraint(equalTo: back.leadingAnchor), board.trailingAnchor.constraint(equalTo: back.trailingAnchor),
-                                     board.topAnchor.constraint(equalTo: back.topAnchor), board.bottomAnchor.constraint(equalTo: back.bottomAnchor), h])
+                                     board.topAnchor.constraint(equalTo: back.topAnchor), board.bottomAnchor.constraint(equalTo: back.bottomAnchor)])
         globe.isHidden = true; board.addSubview(globe)
-        requestSupplementaryLexicon { [weak self] lexicon in
+        setHeight()
+        // what it brings is kept with the words
+        guard !Self.lexiconAsked else { return }
+        Self.lexiconAsked = true
+        let owner = board.typist.brain.owner
+        requestSupplementaryLexicon { lexicon in
             var names = Set<String>(), shortcuts = [String: String]()
             for e in lexicon.entries {
                 let typed = e.userInput.lowercased()
                 if typed == e.documentText.lowercased() { names.insert(typed) } else { shortcuts[typed] = e.documentText }
             }
-            DispatchQueue.main.async { self?.board?.add(names: names, shortcuts: shortcuts) }
+            DispatchQueue.main.async { owner.names = names; owner.shortcuts = shortcuts }
         }
     }
 
@@ -49,7 +57,15 @@ final class KeyboardViewController: UIInputViewController, Page {
         adapt(); board?.appeared()
     }
 
-    override func viewDidDisappear(_ animated: Bool) { super.viewDidDisappear(animated); board?.left() }
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        if board == nil { setUp(); board?.hasAccess = hasFullAccess; adapt(); board?.appeared() }
+    }
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        board?.left(); board?.removeFromSuperview(); board = nil
+    }
     override func didReceiveMemoryWarning() { super.didReceiveMemoryWarning(); board?.tight() }
     override func traitCollectionDidChange(_ old: UITraitCollection?) { super.traitCollectionDidChange(old); adapt() }
 
