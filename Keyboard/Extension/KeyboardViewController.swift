@@ -24,9 +24,10 @@ final class KeyboardViewController: UIInputViewController, Page {
         guard let board = Board(folder: folder) else { return }
         self.board = board
         board.typist.page = self; board.onTray = true
+        board.resized = { [weak self] in self?.setHeight() }
         board.translatesAutoresizingMaskIntoConstraints = false
         back.addSubview(board)
-        let h = back.heightAnchor.constraint(equalToConstant: Board.height(landscape: false))
+        let h = back.heightAnchor.constraint(equalToConstant: board.height(landscape: false))
         h.priority = UILayoutPriority(999); tall = h
         NSLayoutConstraint.activate([board.leadingAnchor.constraint(equalTo: back.leadingAnchor), board.trailingAnchor.constraint(equalTo: back.trailingAnchor),
                                      board.topAnchor.constraint(equalTo: back.topAnchor), board.bottomAnchor.constraint(equalTo: back.bottomAnchor), h])
@@ -54,9 +55,14 @@ final class KeyboardViewController: UIInputViewController, Page {
 
     override func viewWillLayoutSubviews() {
         super.viewWillLayoutSubviews()
-        let screen = view.window?.windowScene?.screen.bounds.size ?? .zero
-        tall?.constant = Board.height(landscape: screen.width > screen.height)
+        setHeight()
         board?.globe = needsInputModeSwitchKey
+    }
+
+    private func setHeight() {
+        guard let board else { return }
+        let screen = view.window?.windowScene?.screen.bounds.size ?? .zero, h = board.height(landscape: screen.width > screen.height)
+        if tall?.constant != h { tall?.constant = h }
     }
 
     override func viewDidLayoutSubviews() {

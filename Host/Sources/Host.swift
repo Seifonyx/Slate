@@ -16,7 +16,8 @@ final class Scene: UIResponder, UIWindowSceneDelegate {
 final class Sheet: UIViewController, UITextViewDelegate, Page {
     private final class Back: UIInputView, UIInputViewAudioFeedback {
         var enableInputClicksWhenVisible: Bool { true }
-        override var intrinsicContentSize: CGSize { CGSize(width: UIView.noIntrinsicMetric, height: Board.height(landscape: false)) }
+        var tall = Board.height(landscape: false) { didSet { invalidateIntrinsicContentSize() } }
+        override var intrinsicContentSize: CGSize { CGSize(width: UIView.noIntrinsicMetric, height: tall) }
     }
     private let paper = UITextView()
     private var board: Board?
@@ -35,6 +36,7 @@ final class Sheet: UIViewController, UITextViewDelegate, Page {
         let back = Back(frame: CGRect(x: 0, y: 0, width: view.bounds.width, height: Board.height(landscape: false)), inputViewStyle: .keyboard)
         back.allowsSelfSizing = true
         b.frame = back.bounds; b.autoresizingMask = [.flexibleWidth, .flexibleHeight]; back.addSubview(b)
+        b.resized = { [weak b, weak back] in if let b { back?.tall = b.height(landscape: false) } }
         b.typist.page = self; b.hasAccess = true; b.dress(dark: !d.bool(forKey: "light")); b.typist.field = Field(paper)
         paper.inputView = back; board = b
     }

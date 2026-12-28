@@ -70,6 +70,36 @@ func typingChecks() {
     check("nor when the keyboard opens again", t.choices.contains { $0.kind == .restore } ? "offered" : "", "")
     t.bringBack(); check("and sliding brings nothing back there", p.before, "")
 
+    // a correction that was deleted isn't made again
+    (t, p) = fresh(); keys(t, "you teh <"); check("deleting a correction is enough", t.brain.owner.refuses("teh") ? "learned" : "", "learned")
+    for _ in 0..<3 { keys(t, "<") }; keys(t, "teh "); check("typed anew it stays", p.before, "You teh ")
+    (t, p) = fresh(); keys(t, "you teh "); t.deleteWord(); keys(t, "teh teh "); check("deleted as a word and typed again", p.before, "You teh teh ")
+    (t, p) = fresh(); keys(t, "you teh end"); for _ in 0..<7 { keys(t, "<") }; check("letter by letter too", p.before, "You "); keys(t, "teh "); check("and it stays", p.before, "You teh ")
+    (t, p) = fresh(); keys(t, "you teh "); t.deleteWord(); keys(t, "ok "); check("only deleting it teaches nothing for good", t.brain.owner.mine.contains { $0.word == "teh" } ? "learned" : "", "")
+    (t, p) = fresh(); keys(t, "you teh "); t.deleteWord(); t.bringBack(); keys(t, "and teh "); check("nor when it came back", p.before, "You the and the ")
+    (t, p) = fresh(); keys(t, "you teh <"); t.brain.owner.forget("teh"); t.opened(); keys(t, " teh "); check("forgotten, it is corrected again", p.before, "You the the ")
+
+    // the person's own words and phrases
+    (t, p) = fresh(); t.brain.owner.add("Zamalek"); keys(t, "in zama"); check("an added word is offered as it was written", t.choices.contains { $0.text == "Zamalek" } ? "yes" : "\(t.choices.map(\.text))", "yes")
+    (t, p) = fresh(); t.brain.owner.setPhrase("Adr", "12 Nile Street, Cairo"); keys(t, "adr"); check("a phrase is offered", t.choices.contains { $0.kind == .fix && $0.text.hasPrefix("12 Nile") } ? "yes" : "", "yes")
+    keys(t, " "); check("and written out", p.before, "12 Nile Street, Cairo "); keys(t, "<"); check("delete takes it back", p.before, "Adr"); keys(t, " adr "); check("and it goes on working", p.before, "Adr 12 Nile Street, Cairo ")
+    (t, p) = fresh(); t.options.correct = false; t.brain.owner.setPhrase("adr", "Home"); keys(t, "teh adr "); check("without autocorrect too", p.before, "Teh Home ")
+    check("a phrase needs one word", t.brain.owner.setPhrase("a b", "x") ? "taken" : "refused", "refused")
+    t.brain.owner.forgetEverything(); check("forgetting keeps the phrases", "\(t.brain.owner.phrases.count)", "1")
+
+    // what comes next in Franko
+    (t, p) = fresh(); keys(t, "ana msh 3aref "); check("Franko has guesses from the start", t.choices.contains { $0.kind == .next && ["enta", "law", "ezay"].contains($0.text) } ? "yes" : "\(t.choices.map(\.text))", "yes")
+    t.options.franko = false; t.arrived(); check("the switch turns them off", t.choices.filter { ["enta", "law", "ezay"].contains($0.text) }.map(\.text).joined(), "")
+    keys(t, "mawgo"); check("and the words too", t.choices.contains { $0.text.hasPrefix("mawgo") && $0.kind == .other } ? "offered" : "", ""); keys(t, " "); check("Franko stays all the same", p.before, "Ana msh 3aref mawgo ")
+    (t, p) = fresh(); for _ in 0..<2 { keys(t, "ana 3ayez koshary. ") }; keys(t, "ana 3ayz "); check("learned, however it is spelled", t.choices.first?.text ?? "", "koshary")
+    (t, p) = fresh(); for _ in 0..<3 { keys(t, "ana rayeh elgam3a. ") }; for _ in 0..<2 { keys(t, "enta rayeh elshoghl. ") }; keys(t, "enta rayeh "); check("two words decide before one", t.choices.first?.text ?? "", "elshoghl")
+
+    // sums
+    for (a, b) in [("25*4", "100"), ("i owe 12.5+7.5", "20"), ("(3+4)*2=", "14"), ("25x4", "100"), ("1,000 / 8", "125"), ("200+10%", "220"), ("200*15%", "30"), ("10/3=", "3.333333"), ("2-5=", "-3"), ("call 5 25*4", "100"),
+                   ("29/12/2026", ""), ("24/7", ""), ("010-123-456", ""), ("7-8", ""), ("ana3*4", ""), ("5/0=", ""), ("max 3", ""), ("25*", ""), ("3.5", ""), ("2026", "")] { check("the sum \(a)", Sum.last(in: a)?.result ?? "", b) }
+    (t, p) = fresh(); keys(t, "so 25*4"); check("a sum is offered", t.choices.first.map { "\($0.kind) \($0.text)" } ?? "", "sum 100"); t.choose(t.choices[0]); check("and takes its place", p.before, "So 100")
+    keys(t, "<"); check("delete brings it back", p.before, "So 25*4"); keys(t, "="); t.choose(t.choices[0]); check("after = it is added", p.before, "So 25*4=100")
+
     // emoji
     let book = Emoji(path: here + "/Resources/emoji.txt")
     check("all emoji are there", book.groups.reduce(0) { $0 + $1.items.count } > 800 ? "yes" : "\(book.groups.reduce(0) { $0 + $1.items.count })", "yes")
@@ -79,17 +109,22 @@ func typingChecks() {
     if let e = t.choices.last { t.choose(e) }; check("it goes after the word", p.before, "Ba7bk \u{2764}\u{FE0F}")
     keys(t, " tomorow "); check("and typing goes on", p.before, "Ba7bk \u{2764}\u{FE0F} tomorrow ")
     (t, p) = fresh(); t.emoji = book; keys(t, "happy "); check("offered after the word too", t.choices.last.map { "\($0.kind)" } ?? "", "emoji")
-    check("old settings get the new switches", (try? JSONDecoder().decode(Options.self, from: Data("{\"correct\":false}".utf8))).map { "\($0.correct) \($0.swipe) \($0.emoji)" } ?? "", "false true true")
+    check("old settings get the new switches", (try? JSONDecoder().decode(Options.self, from: Data("{\"correct\":false}".utf8))).map { "\($0.correct) \($0.swipe) \($0.emoji) \($0.franko) \($0.height)" } ?? "", "false true true true 1")
 
     // what was learned survives, and what was copied too
     let dir = FileManager.default.temporaryDirectory.appendingPathComponent("keyboard-\(getpid())"); try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: dir) }
     let o = Owner(url: dir.appendingPathComponent("words.json")); Brain(file: file, owner: o).undone("Teh"); o.save()
     check("learned words are saved", "\(Brain(file: file, owner: Owner(url: dir.appendingPathComponent("words.json"))).look("teh", before: ["you"], fresh: false).fix ?? "stays")", "stays")
+    try? Data("{\"words\":{\"zorblax\":{\"n\":5,\"day\":1,\"keep\":true}},\"pairs\":{},\"franko\":0.5}".utf8).write(to: dir.appendingPathComponent("old.json"))
+    check("what an older version learned is still there", Owner(url: dir.appendingPathComponent("old.json")).mine.map(\.word).joined(), "zorblax")
+    for (a, b) in [("https://a.b/c", "link"), ("see www.x.com now", "link"), ("miruro.tv", "link"), ("482913", "code"), ("Your code is 482913.", "code"), ("a@b.com", "mail"), ("+20 100 123 4567", "phone"), ("see you at 7", "text"), ("in 2026 we go", "text")] { check("a copy: \(a)", "\(Clips.kind(a))", b) }
+    check("the code in a message", Clips.code(in: "Your code is 482913. Don't share it") ?? "", "482913")
     let at = Date(), c = Clips(url: dir.appendingPathComponent("clips.json"))
     c.add("one", now: at); c.add("two", now: at); c.add("one", now: at); c.pin("two"); c.add("  \n", now: at)
     check("copied twice is there once", c.all.map(\.text).joined(separator: ","), "one,two"); check("pinned comes first", c.listed[0].text, "two")
     check("copies are saved", Clips(url: dir.appendingPathComponent("clips.json")).listed.map(\.text).joined(separator: ","), "two,one")
+    check("copies are searched", c.find("tw").map(\.text).joined(separator: ","), "two")
     c.add("482913", now: at); c.tidy(now: at + 700); check("a code goes after ten minutes", c.listed.map(\.text).joined(separator: ","), "two,one")
     for i in 0..<80 { c.add("n\(i)", now: at) }; check("fifty at most, and the pinned", "\(c.all.count)", "51")
     c.tidy(now: at + 8 * 86400); check("after a week only the pinned", c.listed.map(\.text).joined(separator: ","), "two")

@@ -51,7 +51,7 @@ if [ $SIMBUILD = yes ]; then
     limit 900 xcodebuild test-without-building -xctestrun "$(ls build/sim/Build/Products/*.xctestrun | head -1)" -destination "id=$SIM" \
         -resultBundlePath "$RES/tests.xcresult" > "$RES/tests.txt" 2>&1 < /dev/null
     grep -E "checks: |WRONG|Settings: |MB in use|iOS asked|the line became|keyboard begins|error: -\[|Fatal|crash" "$RES/tests.txt" | sort -u | cut -c1-400 | tee -a "$RES/summary.txt"
-    for t in "Typing on the screen" "Holding keys" "Clipboard" "Installed keyboard" "Swiping" "Emoji" "Coming back"; do grep -q "^$t checks" "$RES/tests.txt" || say "$t checks: no result -- FAIL"; done
+    for t in "Typing on the screen" "Holding keys" "Clipboard" "Installed keyboard" "Swiping" "Emoji" "Your words and phrases" "Coming back"; do grep -q "^$t checks" "$RES/tests.txt" || say "$t checks: no result -- FAIL"; done
     # numbers only (Board.note): how much memory it takes, and how often iOS started it
     limit 60 xcrun simctl spawn "$SIM" log show --last 30m --style compact --predicate 'subsystem == "io.github.seifonyx.keyboard"' > "$RES/keyboard-log.txt" 2>&1
     limit 90 xcrun xcresulttool export attachments --path "$RES/tests.xcresult" --output-path "$RES/pictures" > /dev/null 2>&1

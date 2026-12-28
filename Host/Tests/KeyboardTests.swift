@@ -114,17 +114,43 @@ final class KeyboardTests: XCTestCase {
 
     func testClipboard() throws {
         open("-copy", "See you at the cafe at 7")
-        XCTAssertTrue(any("bar-clipboard").waitForExistence(timeout: 10))
+        XCTAssertTrue(any("bar-clipboard").waitForExistence(timeout: 10)); try learnPlaces()
         let ask = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow Paste"]
         if ask.waitForExistence(timeout: 2) { ask.tap() }
         check("a new copy is offered at once", any("bar-0").waitForExistence(timeout: 4) && any("bar-0").label.hasPrefix("Paste"), any("bar-0").label)
         any("bar-clipboard").tap()
         check("the copy is in the list", app.staticTexts["See you at the cafe at 7"].waitForExistence(timeout: 4)); picture("4-clipboard")
         any("panel-settings").tap(); check("settings", any("set-correct").waitForExistence(timeout: 3)); picture("5-settings"); any("panel-back").tap()
+        any("panel-more").tap(); press("zzz"); check("a search for what isn't there", !any("found-0").exists)
+        press("<<<cafe"); check("copies are searched", any("found-0").waitForExistence(timeout: 3) && any("found-0").label.contains("cafe")); picture("12-clipboard-search")
+        any("find-end").tap(); check("and back to the list", any("clip-0").waitForExistence(timeout: 3))
         app.staticTexts["See you at the cafe at 7"].tap()
         check("a tap pastes it", text == "See you at the cafe at 7", text)
         check("and the keys are back", any("key-q").waitForExistence(timeout: 3))
         end("Clipboard")
+    }
+
+    func testOwnWords() throws {
+        open()
+        XCTAssertTrue(any("key-q").waitForExistence(timeout: 10)); try learnPlaces()
+        any("bar-clipboard").tap(); any("panel-settings").tap(); any("go-phrases").tap(); picture("13-no-phrases")
+        any("panel-more").tap(); press("adr"); point(places["key-enter"]!).tap()
+        press("12 nile street"); picture("14-new-phrase"); any("find-save").tap()
+        check("the phrase is in its list", any("phrase-0").waitForExistence(timeout: 3)); picture("15-phrases")
+        any("panel-back").tap(); any("go-words").tap(); any("panel-more").tap()
+        point(places["key-shift"]!).tap(); press("zamalek"); any("find-save").tap()
+        check("the word is in its list", any("word-0").waitForExistence(timeout: 3)); picture("16-words")
+        any("panel-back").tap(); check("settings again", any("set-franko").waitForExistence(timeout: 3))
+        picture("17-settings"); app.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.93)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.72)))
+        let high = any("set-height").buttons["High"]; sleep(1); picture("18-settings-more")
+        check("the height can be chosen", high.waitForExistence(timeout: 3)); let before = any("panel").frame.height
+        if high.exists { high.tap(); sleep(1); check("the keyboard is higher", any("panel").frame.height > before + 20, "\(before) \(any("panel").frame.height)") }
+        any("panel-back").tap(); any("panel-back").tap(); sleep(1); try learnPlaces(); picture("19-high")
+        press("adr "); check("the phrase is written out", text == "12 nile street ", text)
+        press("zama"); check("the word is offered", (0..<3).contains { any("bar-\($0)").label == "Zamalek" })
+        press("<<<<25"); any("key-symbols").tap(); try learnPlaces(); press("*4"); picture("20-sum")
+        check("the sum is offered", any("bar-0").label == "100", any("bar-0").label); any("bar-0").tap(); check("and written", text == "12 nile street 100", text)
+        end("Your words and phrases")
     }
 
     /// The first thing on the screen whose name begins with one of these, scrolling down to it.

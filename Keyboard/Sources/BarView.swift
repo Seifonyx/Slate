@@ -60,7 +60,7 @@ final class BarView: UIView {
             let returns = c.kind == .back || c.kind == .restore
             b.setImage(returns ? symbol("arrow.uturn.backward", 12, .semibold) : nil, for: .normal)
             b.tintColor = palette.faint
-            b.setTitle(c.kind == .typed ? "\u{201C}\(c.text)\u{201D}" : returns ? " " + c.text : c.text, for: .normal)
+            b.setTitle(c.kind == .typed ? "\u{201C}\(c.text)\u{201D}" : returns ? " " + c.text : c.kind == .sum ? "= " + c.text : c.text.replacingOccurrences(of: "\n", with: " "), for: .normal)
             b.accessibilityLabel = returns ? "Put back \(c.text)" : c.text
             b.backgroundColor = c.kind == .fix ? palette.accent : .clear
             b.setTitleColor(c.kind == .fix ? palette.onAccent : c.kind == .typed || returns ? palette.faint : palette.ink, for: .normal)

@@ -13,6 +13,8 @@ public struct Look: Equatable {
     public var fix: String?
     /// Other words for the bar, the best first. Never the typed word or the fix.
     public var others: [String] = []
+    /// The fix is something the person wrote for it, not a correction.
+    public var isPhrase = false
 }
 
 /// Decides what somebody meant. Two languages compete for every word: it is changed only when an English word explains
@@ -20,6 +22,8 @@ public struct Look: Equatable {
 public final class Brain {
     let file: WordFile
     public let owner: Owner
+    /// Franko words in the bar. Without them Franko is left alone all the same.
+    public var offersFranko = true
     public init(file: WordFile, owner: Owner) { self.file = file; self.owner = owner }
 
     /// What the choices weigh, in natural logarithms. Tuned with Engine/Tests.
@@ -164,7 +168,7 @@ public final class Brain {
             out.others = next(before: before, fresh: fresh)
             return out
         }
-        if let long = owner.shortcuts[lower] { out.fix = long; return out }
+        if let long = owner.phrase(lower) ?? owner.shortcuts[lower] { out.fix = long; out.isPhrase = true; return out }
         let bytes = Array(lower.utf8)
         let plain = bytes.allSatisfy { (97...122).contains($0) || (48...57).contains($0) || $0 == 39 }
         guard plain, bytes.count <= 24, bytes.contains(where: { $0 > 57 }) else { return out }
@@ -201,7 +205,7 @@ public final class Brain {
             let rival = could.dropFirst().first { $0.id != first.id }?.score ?? -99
             if allowed, kind, first.score - stays > need, first.score - rival > 0.35 { out.fix = cased(first.text, like: typed) }
         }
-        if out.fix == nil, let own, typed == lower {
+        if out.fix == nil, let own, typed == lower, !owner.refuses(lower) {
             // i, monday, egypt
             let s = file.shown(own)
             if s != lower, file.has(own, WordFile.Flag.target), z < 0.8, file.frankoTier(lower) == nil || lower == "i" { out.fix = s }
@@ -211,15 +215,16 @@ public final class Brain {
         var bar = [(String, Float)]()
         for c in could.prefix(4) where c.id < 0 || !file.has(c.id, WordFile.Flag.rude) { bar.append((cased(c.text, like: typed), c.score)) }
         for c in longer(lower, b, e) { bar.append((cased(c.text, like: typed), c.score + en - 1.2)) }
-        for (word, n) in owner.starting(with: lower).prefix(4) { bar.append((cased(word, like: typed), -7 + log(Float(min(n, 40))))) }
-        if !number || bytes.count > 1 {
+        for (word, n) in owner.starting(with: lower).filter({ offers($0.word) }).prefix(4) { bar.append((cased(word, like: typed), -7 + log(Float(min(n, 40))))) }
+        if offersFranko, !number || bytes.count > 1 {
             var k = 0
             for (tier, word) in file.frankoWords where word.utf8.count > bytes.count && word.hasPrefix(lower) {
                 bar.append((cased(word, like: typed), fr + [-6.5, -8.5, -10][tier - 1])); k += 1
                 if k == 6 { break }
             }
         }
-        for (word, _) in bar.sorted(by: { $0.1 > $1.1 }) where word != typed && word != out.fix && !out.others.contains(word) {
+        let ranked = bar.sorted { $0.1 > $1.1 }.map { (owner.written($0.0.lowercased()).map { cased($0, like: typed) } ?? $0.0, $0.1) }
+        for (word, _) in ranked where word != typed && word != out.fix && !out.others.contains(word) {
             out.others.append(word)
             if out.others.count == 3 { break }
         }
@@ -231,7 +236,7 @@ public final class Brain {
 
     /// The words that are left alone whatever they look like.
     private func mayChange(_ typed: String, _ lower: String, _ bytes: [UInt8], _ z: Float, _ own: Int?) -> Bool {
-        if owner.knows(lower) || lower == "i" { return false }
+        if owner.knows(lower) || owner.refuses(lower) || lower == "i" { return false }
         // NATO, iPhoneX: capitals that somebody chose
         if typed.dropFirst().contains(where: \.isUppercase) { return false }
         // heyyy, looool
@@ -301,13 +306,33 @@ public final class Brain {
     private func next(before: [String], fresh: Bool) -> [String] {
         var out = [String]()
         func add(_ s: String) { let t = fresh ? Self.capital(s) : s; if out.count < 3, !out.contains(t) { out.append(t) } }
-        if let last = before.last, !fresh { for (word, _) in owner.next(after: last).prefix(2) { add(file.id(word).map(file.shown) ?? word) } }
+        let z = language(before), inFranko = z >= 0.6
+        // how this person goes on: after the last two words, after the last one, after one that sounds like it
+        for k in keys(before, fresh) { for (word, _) in owner.next(after: k).filter({ offers($0.word) }).prefix(3) where out.count < (inFranko ? 3 : 2) { add(file.id(word).map(file.shown) ?? word) } }
+        if inFranko, offersFranko {
+            for w in fresh ? Starters.first : before.last.flatMap({ Starters.after[Franko.skeleton($0.lowercased())] }) ?? [] { add(w) }
+        }
         // English guesses would only be in the way of somebody writing Franko
-        if language(before) < 0.6 {
+        if !inFranko {
             let (b, e) = context(before, fresh)
             if let b { for (id, _) in file.next(after: b, e, 5) { add(file.shown(id)) } }
         }
         return out
+    }
+
+    private func offers(_ word: String) -> Bool {
+        if offersFranko { return true }
+        let lower = word.lowercased()
+        return file.id(lower) != nil || file.frankoTier(lower) == nil && file.soundTier(lower) == nil && english(lower) >= franko(lower)
+    }
+
+    /// Under what the next word is learned and looked up, the closest first.
+    private func keys(_ before: [String], _ fresh: Bool) -> [String] {
+        guard !fresh, let last = before.last?.lowercased() else { return ["^"] }
+        var k = [last]
+        if before.count > 1 { k.insert(before[before.count - 2].lowercased() + " " + last, at: 0) }
+        if file.id(last) == nil { k.append("~" + Franko.skeleton(last)) }
+        return k
     }
 
     func context(_ before: [String], _ fresh: Bool) -> (Int?, Int?) {
@@ -331,9 +356,11 @@ public final class Brain {
         guard word.count <= 24, word.contains(where: \.isLetter), !word.contains(where: { !$0.isLetter && !$0.isNumber && $0 != "'" && $0 != "\u{2019}" }) else { return }
         // a long number with a letter in it is a code, not a word
         guard word.filter(\.isNumber).count <= 3 else { return }
-        owner.typed(word, after: fresh ? nil : before.last, franko: max(-1, min(1, franko(lower) - english(lower))))
+        owner.typed(word, after: keys(before, fresh), franko: max(-1, min(1, franko(lower) - english(lower))))
     }
 
     /// A correction was taken back: this word is never corrected again.
     public func undone(_ word: String) { owner.keep(word) }
+    /// The correction was deleted: this word is left alone from now on, without being offered as a word.
+    func refuse(_ word: String) { owner.refuse(word) }
 }

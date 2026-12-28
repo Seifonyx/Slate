@@ -13,8 +13,13 @@ final class Board: UIView, KeysViewDelegate {
     private let owner: Owner, clips: Clips, diary: Diary
     private let bar = BarView(), pad = KeysView(), panel: PanelView
     private let find = FindView()
-    private var emoji: EmojiView?, book: Emoji?, asked: String?
-    private let tap = UIImpactFeedbackGenerator(style: .light)
+    private var emoji: EmojiView?, book: Emoji?
+    /// The keys write into the keyboard itself: what for, and what is written so far.
+    private enum Ask { case emoji, clips, word, phrase, meaning(String) }
+    private var ask: Ask?, asked = "", enterName = ("return", false)
+    private var tap = UIImpactFeedbackGenerator(style: .light)
+    /// The keys were made higher or lower.
+    var resized: () -> Void = {}
     private let store: UserDefaults
     private var look = Palette.night
     private var watch: Timer?, new: String?, newAt = Date.distantPast
@@ -22,14 +27,15 @@ final class Board: UIView, KeysViewDelegate {
     private var isShown = false, isDark: Bool?, ticks = 0
     private static let log = Logger(subsystem: "io.github.seifonyx.keyboard", category: "tally")
 
-    static func height(landscape: Bool) -> CGFloat { landscape ? 204 : 292 }
+    static func height(landscape: Bool, step: Int = 1) -> CGFloat { landscape ? [190, 204, 218][step] : [266, 292, 322][step] }
+    func height(landscape: Bool) -> CGFloat { Self.height(landscape: landscape, step: typist.options.height) }
 
     /// `folder`: where the learned words and the copies are kept.
     init?(folder: URL, store: UserDefaults = .standard) {
         guard let kept = Kept.get(folder) else { return nil }
         owner = kept.owner; clips = kept.clips; diary = Diary(store: store)
         typist = Typist(brain: kept.brain)
-        panel = PanelView(clips: clips)
+        panel = PanelView(clips: clips, owner: kept.owner)
         self.store = store
         super.init(frame: CGRect(x: 0, y: 0, width: 390, height: Board.height(landscape: false)))
         Kept.boards += 1
@@ -47,8 +53,9 @@ final class Board: UIView, KeysViewDelegate {
         }
         book = kept.book; typist.emoji = book
         typist.used = { [weak self] in self?.remember($0) }
-        find.close = { [weak self] in self?.click(); self?.endSearch() }
-        find.pick = { [weak self] e in self?.click(); self?.endSearch(); self?.typist.put(e) }
+        find.close = { [weak self] in self?.click(); self?.leaveAsk() }
+        find.save = { [weak self] in self?.click(); self?.keep() }
+        find.pick = { [weak self] e in self?.click(); self?.picked(e) }
         panel.close = { [weak self] in self?.closePanel() }
         panel.insert = { [weak self] text in
             guard let self else { return }
@@ -56,11 +63,18 @@ final class Board: UIView, KeysViewDelegate {
         }
         panel.changedOptions = { [weak self] o in
             guard let self else { return }
+            let old = self.typist.options
             self.typist.options = o
+            if o.height != old.height { self.resized() }
+            if o.strength != old.strength { self.setTap(); self.tap.impactOccurred(intensity: self.force) }
             if let d = try? JSONEncoder().encode(o) { self.store.set(d, forKey: "options") }
             self.typist.arrived()
         }
-        panel.forget = { [weak self] in self?.owner.forgetEverything() }
+        panel.write = { [weak self] in
+            self?.click(); self?.panel.isHidden = true
+            self?.begin($0 == .words ? .word : $0 == .phrases ? .phrase : .clips)
+        }
+        setTap()
         dress(dark: true)
         // ready before the first swipe, and out of the way of the first key
         let brain = typist.brain
@@ -81,7 +95,10 @@ final class Board: UIView, KeysViewDelegate {
     }
 
     /// What the text field wants on the return key.
-    func enterKey(_ name: String, strong: Bool) { pad.enter = name; pad.enterStrong = strong }
+    func enterKey(_ name: String, strong: Bool) {
+        enterName = (name, strong)
+        if ask == nil { pad.enter = name; pad.enterStrong = strong }
+    }
 
     var globe: Bool { get { pad.globe } set { pad.globe = newValue } }
     var globeFrame: CGRect? { pad.globeFrame.map { pad.convert($0, to: self) } }
@@ -97,11 +114,11 @@ final class Board: UIView, KeysViewDelegate {
     /// Nothing may show through what has taken the place of the keys.
     private func uncover() {
         let covered = !panel.isHidden || emoji != nil
-        pad.isHidden = covered; bar.isHidden = covered || asked != nil; find.isHidden = covered || asked == nil
+        pad.isHidden = covered; bar.isHidden = covered || ask != nil; find.isHidden = covered || ask == nil
     }
 
     private func show() {
-        if asked != nil { return }
+        if ask != nil { return }
         pad.shift = typist.shift; pad.swipes = typist.options.swipe && !typist.field.exact
         let word = typist.choices.contains { $0.kind != .next }
         if new != nil, word || Date().timeIntervalSince(newAt) > 180 { new = nil }
@@ -165,20 +182,77 @@ final class Board: UIView, KeysViewDelegate {
         v.press = { [weak self] in self?.click() }
         v.close = { [weak self] in self?.closeEmoji() }
         v.delete = { [weak self] in self?.typist.delete() }
-        v.search = { [weak self] in self?.closeEmoji(); self?.search("") }
+        v.search = { [weak self] in self?.closeEmoji(); self?.begin(.emoji) }
         v.frame = bounds; addSubview(v); emoji = v; uncover()
     }
     private func closeEmoji() { emoji?.removeFromSuperview(); emoji = nil; uncover() }
 
-    /// The keys type into the search until something is chosen.
-    private func search(_ text: String) {
-        asked = text; pad.swipes = false; pad.symbols = false; pad.shift = .off
-        uncover()
-        find.show(text, text.isEmpty ? recent : book?.find(text) ?? [], look)
+    // MARK: Writing into the keyboard itself
+
+    private func begin(_ a: Ask) {
+        ask = a; pad.swipes = false; pad.symbols = false; pad.shift = .off
+        switch a {
+        case .emoji, .clips: break
+        case .word, .meaning: pad.enter = "save"; pad.enterStrong = true
+        case .phrase: pad.enter = "next"; pad.enterStrong = true
+        }
+        uncover(); search("")
     }
+
+    private func search(_ text: String) {
+        guard let ask else { return }
+        asked = text
+        var l = FindView.Line(text: text)
+        switch ask {
+        case .emoji:
+            l.hint = "Search"; l.isEmoji = true; l.found = text.isEmpty ? recent : book?.find(text) ?? []
+            l.none = text.isEmpty ? "love, pizza, mabrook" : "Nothing found"
+        case .clips: l.hint = "Search"; l.found = clips.find(text).map(\.text); l.none = "Nothing found"
+        case .word: l.hint = "A word or a name"; l.saves = !text.isEmpty
+        case .phrase: l.hint = "Something short, like adr"
+        // often it is something that was copied
+        case .meaning(let short): l.hint = "\(short) stands for"; l.saves = !text.isEmpty; if text.isEmpty { l.found = clips.listed.prefix(6).map(\.text) }
+        }
+        find.show(l, look)
+    }
+
+    private func picked(_ s: String) {
+        guard let ask else { return }
+        switch ask {
+        case .emoji: endSearch(); typist.put(s)
+        case .clips: endSearch(); new = nil; typist.paste(s)
+        case .meaning(let short): owner.setPhrase(short, s); leaveAsk()
+        case .word, .phrase: break
+        }
+    }
+
+    /// Return, or Save.
+    private func keep() {
+        guard let ask else { return }
+        switch ask {
+        case .emoji: if let e = book?.find(asked).first { picked(e) } else { endSearch() }
+        case .clips: if !asked.isEmpty, let c = clips.find(asked).first { picked(c.text) } else { leaveAsk() }
+        case .word: owner.add(asked); leaveAsk()
+        case .phrase: if asked.isEmpty { leaveAsk() } else { begin(.meaning(asked)) }
+        case .meaning(let short): owner.setPhrase(short, asked.trimmingCharacters(in: .whitespaces)); leaveAsk()
+        }
+    }
+
+    /// Back to where it was asked from.
+    private func leaveAsk() {
+        let from = ask
+        endSearch()
+        switch from {
+        case .clips: openPanel(.clips)
+        case .word: openPanel(.words)
+        case .phrase, .meaning: openPanel(.phrases)
+        default: break
+        }
+    }
+
     private func endSearch() {
-        guard asked != nil else { return }
-        asked = nil; uncover()
+        guard ask != nil else { return }
+        ask = nil; asked = ""; pad.symbols = false; (pad.enter, pad.enterStrong) = enterName; uncover()
         typist.arrived()
     }
 
@@ -222,9 +296,9 @@ final class Board: UIView, KeysViewDelegate {
         }
     }
 
-    private func openPanel() {
+    private func openPanel(_ mode: PanelView.Mode = .clips) {
         let t = typist.tally
-        panel.open(options: typist.options, access: hasAccess, learned: owner.wordCount,
+        panel.open(mode, options: typist.options, access: hasAccess,
                    facts: "\(t.words) words typed, \(t.fixed) corrected, \(t.takenBack) taken back. \(owner.wordCount) learned. \(Board.memory()) MB in use\(diary.ends.times == 0 ? "" : ", ended while open \(diary.ends.times)x, last at \(diary.ends.mb) MB"). Nothing you type or copy leaves this iPhone.")
         panel.isHidden = false; bringSubviewToFront(panel); uncover()
     }
@@ -233,23 +307,32 @@ final class Board: UIView, KeysViewDelegate {
 
     // MARK: Keys
 
+    private var force: CGFloat { [0.45, 0.6, 1][typist.options.strength] }
+    private func setTap() { tap = UIImpactFeedbackGenerator(style: typist.options.strength == 2 ? .medium : .light) }
+
     private func click() {
         if typist.options.sound { UIDevice.current.playInputClick() }
-        if typist.options.tap, hasAccess { tap.impactOccurred(intensity: 0.6); tap.prepare() }
+        if typist.options.tap, hasAccess { tap.impactOccurred(intensity: force); tap.prepare() }
     }
 
     func keysDown(_ key: Key) { click() }
 
     func keys(_ view: KeysView, pressed key: Key, touch: Touch?) {
-        if let a = asked {
+        if let ask {
             switch key {
-            case .text(let s): search(a + s)
-            case .space: search(a + " ")
+            case .text(let s):
+                var t = pad.shift == .off ? s : s.uppercased()
+                // what is typed for a phrase has to be one word
+                if case .phrase = ask { t = t.lowercased().filter { $0.isLetter || $0.isNumber } }
+                if pad.shift == .on { pad.shift = .off }
+                search(asked + t)
+            case .space: switch ask { case .word, .phrase: break; default: search(asked + " ") }
             case .symbols: pad.symbols = true
             case .letters: pad.symbols = false
-            case .enter: if let e = book?.find(a).first { endSearch(); typist.put(e) } else { endSearch() }
-            case .emoji: endSearch(); openEmoji()
-            case .shift, .delete, .globe: break
+            case .enter: keep()
+            case .shift: pad.shift = pad.shift == .off ? .on : .off
+            case .emoji: if case .meaning = ask {} else { endSearch(); openEmoji() }
+            case .delete, .globe: break
             }
             return
         }
@@ -266,10 +349,10 @@ final class Board: UIView, KeysViewDelegate {
     }
 
     func keysDelete(words: Bool) {
-        if let a = asked { search(words ? "" : String(a.dropLast())); return }
+        if ask != nil { search(words ? "" : String(asked.dropLast())); return }
         if words { typist.deleteWord() } else { typist.delete() }
     }
-    func keysMove(by n: Int) { if asked == nil { typist.move(by: n) } }
-    func keysBringBack() { if asked == nil { typist.bringBack() } }
-    func keysSwiped(_ path: [Touch]) -> Bool { asked == nil && typist.swipe(path) }
+    func keysMove(by n: Int) { if ask == nil { typist.move(by: n) } }
+    func keysBringBack() { if ask == nil { typist.bringBack() } }
+    func keysSwiped(_ path: [Touch]) -> Bool { ask == nil && typist.swipe(path) }
 }

@@ -15,6 +15,8 @@ that fixes English and leaves Franko alone, a clipboard. The name is in `ci/name
 - `Engine/Sources`: no UIKit, runs anywhere. `Brain` decides what was meant, `WordFile` reads words.bin, `Franko` is how words sound,
   `Swipe` reads a word from a line, `Emoji` finds emoji, `Owner` what it learned, `Typist` turns keys into text (undo, capitals, full stops), `Clips` the clipboard's list, `Keys` where keys are.
 - `Keyboard/Sources`: `Board` is the whole keyboard, `KeysView` the touches, `BarView`, `PanelView` (clipboard and settings).
+  `FindView` is the line the keys write into for the keyboard itself: emoji and clipboard search, a new word, a new phrase (`Board.Ask`).
+  `Kept` is read once and shared by every keyboard iOS makes in one process; `Diary` counts the times iOS ended it while it was open.
   `Keyboard/Extension` is what iOS starts.
 - `Host`: an app for the tests only. `-real YES` uses the installed extension, otherwise the board is shown directly.
 - `data/franko.txt`, `chat.txt`, `capitals.txt` and `tools/` make `Engine/Resources/words.bin`. The lists in `downloads/` aren't in git.
@@ -23,7 +25,13 @@ that fixes English and leaves Franko alone, a clipboard. The name is in `ci/name
 - English and Franko compete for each word: how common the word is after the words before it, against how the letters look.
   `Brain.language` weighs the last six words. The word is changed only when English wins by `Weights.margin`.
 - A slip costs by where the finger came down, not only by which key was hit.
-- Deleting right after a correction brings the typed word back. Finished that way, it is never corrected again.
+- Deleting right after a correction brings the typed word back, and it is never corrected again (`Owner.refused`). A corrected word that
+  was deleted some other way is only a doubt (`Owner.doubts`): typed again it stays, and that makes it lasting.
+- What comes next is learned three ways: after the last two words, after the last one, and after one that sounds like it, so Franko
+  spellings count together. `Starters` has common Franko pairs until enough is learned. The switch "Franko suggestions" only takes
+  Franko out of the bar; Franko stays unchanged either way.
+- `Sum` offers the result of a sum. Dates, telephone numbers and 24/7 aren't sums; its checks are in `Engine/Tests/typing.swift`.
+- `Owner.Saved` reads what older versions wrote: a new field needs `decodeIfPresent`, or everything learned is lost.
 - `Franko.skeleton` and `skeleton` in tools/build_lexicon.py have the same rules: change both.
 
 ## Test
