@@ -36,7 +36,7 @@ final class KeyboardTests: XCTestCase {
             let up = i > 8
             point(CGPoint(x: 90, y: up ? box.maxY - 90 : box.maxY - 30))
                 // held at the end, so that the list doesn't glide on past it
-                .press(forDuration: 0.05, thenDragTo: point(CGPoint(x: 90, y: up ? box.maxY - 30 : box.maxY - 130)), withVelocity: 250, thenHoldForDuration: 0.3)
+                .press(forDuration: 0.05, thenDragTo: point(CGPoint(x: 90, y: up ? box.maxY - 30 : box.maxY - 130)), withVelocity: .slow, thenHoldForDuration: 0.3)
             usleep(500_000)
         }
         return false
