@@ -1,3 +1,4 @@
+import os
 import UIKit
 
 /// What iOS opens when the keyboard is chosen.
@@ -9,8 +10,15 @@ final class KeyboardViewController: UIInputViewController, Page {
     private static var lexiconAsked = false
     private let globe = UIButton(type: .custom)
 
+    /// Which of iOS's many this is, and what it was told: once iOS showed a picture of the keyboard and never told it to appear.
+    private static let log = Logger(subsystem: "io.github.seifonyx.keyboard", category: "steps")
+    private static var made = 0
+    private lazy var number: Int = { Self.made += 1; return Self.made }()
+    private func step(_ what: String) { let n = number; Self.log.notice("step \(n, privacy: .public) \(what, privacy: .public)") }
+
     override func viewDidLoad() {
         super.viewDidLoad()
+        step("loaded")
         let back = Back(frame: CGRect(x: 0, y: 0, width: 390, height: Board.height(landscape: false)), inputViewStyle: .keyboard)
         back.allowsSelfSizing = true
         inputView = back; self.back = back
@@ -51,19 +59,20 @@ final class KeyboardViewController: UIInputViewController, Page {
     }
 
     override func viewWillAppear(_ animated: Bool) {
-        super.viewWillAppear(animated)
+        super.viewWillAppear(animated); step("will appear")
         setUp()
         board?.hasAccess = hasFullAccess
         adapt(); board?.appeared()
     }
 
     override func viewDidAppear(_ animated: Bool) {
-        super.viewDidAppear(animated)
+        super.viewDidAppear(animated); step("appeared")
         if board == nil { setUp(); board?.hasAccess = hasFullAccess; adapt(); board?.appeared() }
     }
 
+    override func viewWillDisappear(_ animated: Bool) { super.viewWillDisappear(animated); step("will disappear") }
     override func viewDidDisappear(_ animated: Bool) {
-        super.viewDidDisappear(animated)
+        super.viewDidDisappear(animated); step("disappeared")
         board?.left(); board?.removeFromSuperview(); board = nil
     }
     override func didReceiveMemoryWarning() { super.didReceiveMemoryWarning(); board?.tight() }

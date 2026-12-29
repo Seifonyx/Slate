@@ -18,7 +18,7 @@ final class PanelView: UIView, UITableViewDataSource, UITableViewDelegate {
     }
     enum Act { case search, add, clear, forget }
 
-    var palette = Palette.night { didSet { paint() } }
+    var palette = Palette.night { didSet { paint(); table.reloadData() } }
     var close: () -> Void = {}
     var insert: (String) -> Void = { _ in }
     var changedOptions: (Options) -> Void = { _ in }
@@ -40,7 +40,6 @@ final class PanelView: UIView, UITableViewDataSource, UITableViewDelegate {
         accessibilityIdentifier = "panel"
         table.dataSource = self; table.delegate = self; table.backgroundColor = .clear; table.separatorStyle = .none
         table.register(CardCell.self, forCellReuseIdentifier: "card"); table.register(SettingCell.self, forCellReuseIdentifier: "setting")
-        table.register(SectionHead.self, forHeaderFooterViewReuseIdentifier: "head")
         table.rowHeight = UITableView.automaticDimension; table.estimatedRowHeight = 46; table.sectionHeaderTopPadding = 0
         table.sectionFooterHeight = 0; table.contentInset.bottom = 8
         empty.numberOfLines = 0; empty.textAlignment = .center; empty.accessibilityIdentifier = "panel-empty"
@@ -115,7 +114,8 @@ final class PanelView: UIView, UITableViewDataSource, UITableViewDelegate {
         case .phrases: empty.text = "Type something short and get something long: adr and a space writes out your address."; emptyAdd.setTitle("Add a phrase", for: .normal)
         default: empty.text = "Words you use often show up here by themselves. Add a name, and it is never corrected but typos in it are."; emptyAdd.setTitle("Add a word", for: .normal)
         }
-        table.reloadData(); setNeedsLayout(); paint()
+        // once only: asked twice in a row, iOS drew every header twice, one over the other, and their buttons took no taps
+        table.reloadData(); setNeedsLayout()
     }
 
     private func act(_ a: Act) {
@@ -137,7 +137,6 @@ final class PanelView: UIView, UITableViewDataSource, UITableViewDelegate {
         emptyAdd.backgroundColor = palette.accent; emptyAdd.tintColor = palette.onAccent
         paintPicker(tabs, palette, size: 13)
         table.indicatorStyle = palette.back == Palette.night.back ? .white : .black
-        table.reloadData()
     }
 
     override func layoutSubviews() {
@@ -157,7 +156,7 @@ final class PanelView: UIView, UITableViewDataSource, UITableViewDelegate {
     func tableView(_ t: UITableView, heightForHeaderInSection s: Int) -> CGFloat { 34 }
 
     func tableView(_ t: UITableView, viewForHeaderInSection s: Int) -> UIView? {
-        let head = t.dequeueReusableHeaderFooterView(withIdentifier: "head") as! SectionHead, g = sections[s]
+        let head = SectionHead(), g = sections[s]
         var buttons = [SectionHead.Button]()
         for a in [g.act, g.more].compactMap({ $0 }) {
             switch a {

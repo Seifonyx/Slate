@@ -48,12 +48,14 @@ if [ $SIMBUILD = yes ]; then
     APP=build/sim/Build/Products/Debug-iphonesimulator/Host.app
     limit 90 xcrun simctl install "$SIM" "$APP"
     limit 60 xcrun simctl spawn "$SIM" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true
-    limit 900 xcodebuild test-without-building -xctestrun "$(ls build/sim/Build/Products/*.xctestrun | head -1)" -destination "id=$SIM" \
+    limit 1200 xcodebuild test-without-building -xctestrun "$(ls build/sim/Build/Products/*.xctestrun | head -1)" -destination "id=$SIM" \
         -resultBundlePath "$RES/tests.xcresult" > "$RES/tests.txt" 2>&1 < /dev/null
     grep -E "checks: |WRONG|switches until|no keyboard at all|Settings: |MB in use|iOS asked|the line became|keyboard begins|error: -\[|Fatal|crash" "$RES/tests.txt" | sort -u | cut -c1-400 | tee -a "$RES/summary.txt"
     for t in "Typing on the screen" "Holding keys" "Clipboard" "Installed keyboard" "Swiping" "Emoji" "Your words and phrases" "Name" "Coming back"; do grep -q "^$t checks" "$RES/tests.txt" || say "$t checks: no result -- FAIL"; done
     # numbers only (Board.note): how much memory it takes, and how often iOS started it
     limit 60 xcrun simctl spawn "$SIM" log show --last 30m --style compact --predicate 'subsystem == "io.github.seifonyx.keyboard"' > "$RES/keyboard-log.txt" 2>&1
+    # what iOS itself says about starting and showing it, for the day it doesn't come up (only the simulator's own test texts)
+    limit 90 xcrun simctl spawn "$SIM" log show --last 12m --style compact --predicate 'process == "Keyboard" OR (process == "Host" AND (category CONTAINS[c] "keyboard" OR category CONTAINS[c] "input" OR category CONTAINS[c] "extension" OR eventMessage CONTAINS[c] "keyboard")) OR (process == "runningboardd" AND eventMessage CONTAINS[c] "seifonyx")' 2>&1 | gzip > "$RES/ios-log.txt.gz"
     # nothing of the ones before may stay: iOS ends a keyboard that grows with every switch
     python3 - "$RES/keyboard-log.txt" <<'PY' | tee -a "$RES/summary.txt"
 import re, sys

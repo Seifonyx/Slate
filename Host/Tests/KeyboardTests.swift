@@ -30,9 +30,10 @@ final class KeyboardTests: XCTestCase {
     /// Scrolls the panel until this can be tapped.
     private func reach(_ e: XCUIElement) -> Bool {
         let box = any("panel").frame
-        for _ in 0..<9 {
-            if e.exists, e.frame.minY > box.minY + 50, e.frame.maxY < box.maxY - 4 { return true }
-            let up = e.exists && e.frame.minY <= box.minY + 50
+        // down to the end, then up again: where iOS says something is that isn't on the screen can't be relied on
+        for i in 0..<18 {
+            if e.exists, e.frame.height > 0, e.frame.minY > box.minY + 50, e.frame.maxY < box.maxY - 4 { return true }
+            let up = i > 8
             point(CGPoint(x: 90, y: up ? box.maxY - 90 : box.maxY - 30)).press(forDuration: 0.05, thenDragTo: point(CGPoint(x: 90, y: up ? box.maxY - 30 : box.maxY - 130)))
             usleep(500_000)
         }
@@ -138,6 +139,7 @@ final class KeyboardTests: XCTestCase {
         any("bar-clipboard").tap()
         check("the copy is in the list", app.staticTexts["See you at the cafe at 7"].waitForExistence(timeout: 4)); picture("4-clipboard")
         tab("Settings"); check("settings are one tap away", any("set-correct").waitForExistence(timeout: 3)); picture("5-settings"); tab("Copied")
+        check("one search button, not two over each other", app.buttons.matching(identifier: "panel-more").count == 1)
         any("panel-more").tap(); press("zzz"); check("a search for what isn't there", !any("found-0").exists)
         press("<<<cafe"); check("copies are searched", any("found-0").waitForExistence(timeout: 3) && any("found-0").label.contains("cafe")); picture("12-clipboard-search")
         any("find-end").tap(); check("and back to the list", any("clip-0").waitForExistence(timeout: 3))
@@ -259,7 +261,9 @@ final class KeyboardTests: XCTestCase {
         }
         guard arrives(6) != nil else { check("iOS shows the keyboard", false); end("Coming back"); return }
         var rounds = [Int](), lost = 0
-        for i in 0..<24 {
+        for i in 0..<32 {
+            // the page is closed with the keyboard up, as happens all day, and the next one has to get it too
+            if i > 0, i % 8 == 0 { app.terminate(); app.launch(); app.textViews["paper"].tap(); if arrives(6) == nil { lost += 1 }; print("  round \(i): a new page") }
             app.buttons["Next keyboard"].tap(); usleep(i % 3 == 0 ? 100_000 : 700_000)
             if let n = arrives(6) { rounds.append(n) } else { lost += 1; picture("30-lost-\(i)"); app.textViews["paper"].tap() }
         }

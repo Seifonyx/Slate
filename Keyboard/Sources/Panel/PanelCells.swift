@@ -8,7 +8,7 @@ func paintPicker(_ s: UISegmentedControl, _ p: Palette, size: CGFloat) {
 }
 
 /// The name of a group, with its buttons at the right.
-final class SectionHead: UITableViewHeaderFooterView {
+final class SectionHead: UIView {
     /// A sign or a word. In one line the compiler can't make sense of what has a value and what doesn't.
     struct Button {
         var symbol: String?, title: String?
@@ -17,18 +17,16 @@ final class SectionHead: UITableViewHeaderFooterView {
     }
     private let name = UILabel(), row = UIStackView()
 
-    override init(reuseIdentifier: String?) {
-        super.init(reuseIdentifier: reuseIdentifier)
-        backgroundConfiguration = .clear()
+    init() {
+        super.init(frame: .zero)
         name.font = .systemFont(ofSize: 13, weight: .medium); name.adjustsFontSizeToFitWidth = true; name.minimumScaleFactor = 0.8
         name.accessibilityTraits = .header
-        contentView.addSubview(name); contentView.addSubview(row)
+        addSubview(name); addSubview(row)
     }
     required init?(coder: NSCoder) { nil }
 
     func show(_ text: String, _ buttons: [Button], _ p: Palette) {
         name.text = text; name.textColor = p.faint
-        row.arrangedSubviews.forEach { $0.removeFromSuperview() }
         for b in buttons {
             let v = UIButton(type: .system)
             if let s = b.symbol { v.setImage(symbol(s, 16, .medium), for: .normal); v.tintColor = p.ink; v.widthAnchor.constraint(equalToConstant: 46).isActive = true }
