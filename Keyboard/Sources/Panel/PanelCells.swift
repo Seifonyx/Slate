@@ -115,7 +115,10 @@ final class SettingCell: UITableViewCell {
 
     func place(isFirst: Bool, isLast: Bool, _ p: Palette) {
         card.backgroundColor = p.key; line.backgroundColor = p.line; line.isHidden = isLast
-        card.layer.maskedCorners = (isFirst ? [.layerMinXMinYCorner, .layerMaxXMinYCorner] : []).union(isLast ? [.layerMinXMaxYCorner, .layerMaxXMaxYCorner] : [])
+        var round: CACornerMask = []
+        if isFirst { round.formUnion([.layerMinXMinYCorner, .layerMaxXMinYCorner]) }
+        if isLast { round.formUnion([.layerMinXMaxYCorner, .layerMaxXMaxYCorner]) }
+        card.layer.maskedCorners = round
     }
 
     private func write(_ text: String, _ size: CGFloat, _ color: UIColor, toggles: Bool = false, picks: Bool = false) {
