@@ -147,10 +147,9 @@ final class KeyboardTests: XCTestCase {
         check("the word is in its list", any("word-0").waitForExistence(timeout: 3)); picture("16-words")
         any("panel-back").tap(); check("settings again", any("set-franko").waitForExistence(timeout: 3))
         picture("17-settings"); app.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.93)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.72)))
-        let high = any("set-height").buttons["High"]; sleep(1); picture("18-settings-more")
-        check("the height can be chosen", high.waitForExistence(timeout: 3)); let before = any("panel").frame.height
-        if high.exists { high.tap(); sleep(1); check("the keyboard is higher", any("panel").frame.height > before + 20, "\(before) \(any("panel").frame.height)") }
-        any("panel-back").tap(); any("panel-back").tap(); sleep(1); try learnPlaces(); picture("19-high")
+        // that it changes the keyboard is in testInstalled: only iOS makes room for a higher one
+        sleep(1); picture("18-settings-more"); check("the height can be chosen", any("set-height").buttons["High"].waitForExistence(timeout: 3))
+        any("panel-back").tap(); any("panel-back").tap(); sleep(1); try learnPlaces()
         press("adr "); check("the phrase is written out", text == "12 nile street ", text)
         press("zama"); check("the word is offered", (0..<3).contains { any("bar-\($0)").label == "Zamalek" })
         press("<<<<25"); any("key-symbols").tap(); try learnPlaces(); press("*4"); picture("20-sum")
