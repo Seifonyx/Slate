@@ -12,7 +12,10 @@ final class PanelView: UIView, UITableViewDataSource, UITableViewDelegate {
         case toggle(String, String, WritableKeyPath<Options, Bool>), pick(String, String, [String], WritableKeyPath<Options, Int>), facts(String)
     }
     /// A group of rows with its name, and what can be done with it.
-    struct Section { var name: String, rows: [Row], act: Act? = nil, more: Act? = nil }
+    struct Section {
+        let name: String, rows: [Row]
+        var act: Act?, more: Act?
+    }
     enum Act { case search, add, clear, forget }
 
     var palette = Palette.night { didSet { paint() } }

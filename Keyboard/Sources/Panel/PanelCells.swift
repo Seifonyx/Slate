@@ -9,7 +9,12 @@ func paintPicker(_ s: UISegmentedControl, _ p: Palette, size: CGFloat) {
 
 /// The name of a group, with its buttons at the right.
 final class SectionHead: UITableViewHeaderFooterView {
-    struct Button { var symbol: String? = nil, title: String? = nil, isStrong = false, says: String, id: String, act: () -> Void }
+    /// A sign or a word. In one line the compiler can't make sense of what has a value and what doesn't.
+    struct Button {
+        var symbol: String?, title: String?
+        var isStrong = false
+        let says: String, id: String, act: () -> Void
+    }
     private let name = UILabel(), row = UIStackView()
 
     override init(reuseIdentifier: String?) {
