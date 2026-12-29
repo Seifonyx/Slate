@@ -19,6 +19,13 @@ final class KeyboardViewController: UIInputViewController, Page {
     override func viewDidLoad() {
         super.viewDidLoad()
         step("loaded")
+        // iOS waits a moment only. If it has to start the process first, that can be too long: it stays with the keyboard it has,
+        // and the next switch works (simulator, 29 December 2026: 6.5 s on a slow Mac). Counted, for the phone to tell.
+        let diary = Diary(store: .standard)
+        if number == 1 { let ms = Diary.sinceStart(); step("cold, \(ms) ms"); diary.started(ms) }
+        // it may be gone by then, so its number is asked for
+        let n = number
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { if Self.shown.remove(n) == nil { diary.dropped() } }
         let back = Back(frame: CGRect(x: 0, y: 0, width: 390, height: Board.height(landscape: false)), inputViewStyle: .keyboard)
         back.allowsSelfSizing = true
         inputView = back; self.back = back
@@ -28,14 +35,33 @@ final class KeyboardViewController: UIInputViewController, Page {
         globe.addTarget(self, action: #selector(handleInputModeList(from:with:)), for: .allTouchEvents)
     }
 
+    /// Those that have a board, the oldest first.
+    private final class Weak { weak var it: KeyboardViewController?; init(_ v: KeyboardViewController) { it = v } }
+    private static var full = [Weak]()
+    private var wasShown = false
+    private static var shown = Set<Int>()
+
+    /// An app that is closed with the keyboard up never says so, and its board would stay: 17 after 15 closed apps. Six may stay, for the
+    /// apps that are open at once in Tandem. If one of the others is still there after all, it gets a new board when it is written in.
+    private static func makeRoom() {
+        full.removeAll { $0.it?.board == nil }
+        while full.count > 5 { full.removeFirst().it?.empty() }
+    }
+    private func empty() { board?.left(); board?.removeFromSuperview(); board = nil }
+    private func fillAgain() {
+        guard board == nil, wasShown, view.window != nil else { return }
+        setUp(); board?.hasAccess = hasFullAccess; adapt(); board?.appeared()
+    }
+
     /// Only when it is about to be seen, and thrown away when it no longer is: iOS makes one of these at every switch, sometimes one
     /// that is never shown, and doesn't let go of
     /// the old ones. 35 were there after 34 switches (simulator, 29 December 2026), and with all their words each that was 175 MB.
     private func setUp() {
         guard board == nil, let back else { return }
+        Self.makeRoom()
         let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Keyboard")
         guard let board = Board(folder: folder) else { return }
-        self.board = board
+        self.board = board; Self.full.append(Weak(self))
         board.typist.page = self; board.onTray = true
         board.resized = { [weak self] in self?.setHeight() }
         board.translatesAutoresizingMaskIntoConstraints = false
@@ -59,7 +85,7 @@ final class KeyboardViewController: UIInputViewController, Page {
     }
 
     override func viewWillAppear(_ animated: Bool) {
-        super.viewWillAppear(animated); step("will appear")
+        super.viewWillAppear(animated); step("will appear"); wasShown = true; Self.shown.insert(number)
         setUp()
         board?.hasAccess = hasFullAccess
         adapt(); board?.appeared()
@@ -72,8 +98,8 @@ final class KeyboardViewController: UIInputViewController, Page {
 
     override func viewWillDisappear(_ animated: Bool) { super.viewWillDisappear(animated); step("will disappear") }
     override func viewDidDisappear(_ animated: Bool) {
-        super.viewDidDisappear(animated); step("disappeared")
-        board?.left(); board?.removeFromSuperview(); board = nil
+        super.viewDidDisappear(animated); step("disappeared"); wasShown = false
+        empty()
     }
     override func didReceiveMemoryWarning() { super.didReceiveMemoryWarning(); board?.tight() }
     override func traitCollectionDidChange(_ old: UITraitCollection?) { super.traitCollectionDidChange(old); adapt() }
@@ -96,7 +122,7 @@ final class KeyboardViewController: UIInputViewController, Page {
         if let f = board?.globeFrame { globe.frame = f; board?.bringSubviewToFront(globe) }
     }
 
-    override func textDidChange(_ textInput: UITextInput?) { super.textDidChange(textInput); adapt(); board?.typist.arrived() }
+    override func textDidChange(_ textInput: UITextInput?) { super.textDidChange(textInput); fillAgain(); adapt(); board?.typist.arrived() }
     override func selectionDidChange(_ textInput: UITextInput?) { super.selectionDidChange(textInput); board?.typist.arrived() }
 
     private func adapt() {

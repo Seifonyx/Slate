@@ -19,7 +19,7 @@ that fixes English and leaves Franko alone, a clipboard. The name is in `ci/name
   `FindView` is the line the keys write into for the keyboard itself: emoji and clipboard search, a new word, a new phrase (`Board.Ask`).
   `Kept` is read once and shared by every keyboard iOS makes in one process; `Diary` counts the times iOS ended it while it was open.
   `Keyboard/Extension` is what iOS starts. iOS keeps every controller it makes, one per switch, so each has a `Board` only while it is
-  seen. The Mac's "Memory checks" fail when more than two are there at once, or when the memory grows with the switches.
+  seen, and at most six have one (an app closed with the keyboard up never says so). The Mac's "Memory checks" fail when more than two are there at once, or when the memory grows with the switches.
 - `Host`: an app for the tests only. `-real YES` uses the installed extension, otherwise the board is shown directly.
 - `data/franko.txt`, `chat.txt`, `capitals.txt` and `tools/` make `Engine/Resources/words.bin`. The lists in `downloads/` aren't in git.
 
@@ -42,6 +42,12 @@ that fixes English and leaves Franko alone, a clipboard. The name is in `ci/name
 - `Brain.again`: with the next English word known, the word before is looked at once more. Delete takes both back.
 - An English word is changed into another only when every wrong letter was hit near the right one (`Change.beside`).
 - Words added by hand (`Owner.added`) are put right when they are typed wrong. Learned ones aren't: they may be another Franko spelling.
+
+## When it doesn't come up
+- If iOS has to start the process first and that takes too long, it stays with the keyboard it has, and the next switch works. So Slate has to stay
+  small enough not to be ended. Settings, About tells how often it was started, the slowest start, and how often it was made but not shown.
+- `ios-log.txt.gz` in the results has what iOS itself says about every start; `step` lines in keyboard-log.txt are Slate's own side.
+- Once (run 52540088286) it happened with the process running, within 1.4 s. Cause not known. 64 of 64 came back in run 52565226071.
 
 ## Test
 - `Engine/Tests/people.swift` types whole messages with sloppy fingers. `tools/tests/people.sh judge` (this PC, 20 s) gives the

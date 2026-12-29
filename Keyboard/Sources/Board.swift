@@ -128,7 +128,7 @@ final class Board: UIView, KeysViewDelegate {
     // MARK: Coming and going
 
     func appeared() {
-        isShown = true; clips.wake()
+        isShown = true; Board.current = self; clips.wake()
         pad.symbols = false; closeEmoji(); endSearch(); closePanel()
         typist.opened(); lookAtClipboard()
         watch?.invalidate()
@@ -148,7 +148,11 @@ final class Board: UIView, KeysViewDelegate {
         superview?.layoutIfNeeded(); layoutIfNeeded(); uncover()
     }
 
+    /// The one that was opened last. One left behind by a closed app would take a new copy before it can be offered.
+    private static weak var current: Board?
+
     private func tick() {
+        guard Board.current === self else { return }
         lookAtClipboard(); ticks += 1
         if ticks % 4 == 0 { diary.still(Board.memory()) }
     }
@@ -300,7 +304,7 @@ final class Board: UIView, KeysViewDelegate {
         panel.open(tab, options: typist.options, access: hasAccess, facts: [
             "Slate \(version). Nothing you type or copy leaves this iPhone.",
             "\(t.words) words typed, \(t.fixed) corrected, \(t.takenBack) taken back, \(owner.wordCount) learned.",
-            "\(t.aimed) touches between two keys went to the likelier one. \(Board.memory()) MB in use\(diary.ends.times == 0 ? "" : ", ended while open \(diary.ends.times)x, last at \(diary.ends.mb) MB")."])
+            "\(t.aimed) touches between two keys went to the likelier one. \(Board.memory()) MB in use\(diary.ends.times == 0 ? "" : ", ended while open \(diary.ends.times)x, last at \(diary.ends.mb) MB"). \(diary.starts)"])
         panel.isHidden = false; bringSubviewToFront(panel); uncover()
     }
 
@@ -316,7 +320,7 @@ final class Board: UIView, KeysViewDelegate {
         if typist.options.tap, hasAccess { tap.impactOccurred(intensity: force); tap.prepare() }
     }
 
-    func keysDown(_ key: Key) { click() }
+    func keysDown(_ key: Key) { Board.current = self; click() }
 
     /// Where this person's fingers land and which letters are likely now: only for writing into a text, and only the letters' page.
     func keysAim() -> (lean: [UInt8: Touch], odds: [UInt8: Float])? {

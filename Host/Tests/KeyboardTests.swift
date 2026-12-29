@@ -77,7 +77,7 @@ final class KeyboardTests: XCTestCase {
         picture("1-typing")
         press(" "); check("an English typo is fixed", text == "Ana msh 3aref tomorrow ", text)
         press("<"); check("delete puts it back", text == "Ana msh 3aref tomorow", text)
-        press("  "); check("two spaces make a full stop", text == "Ana msh 3aref tomorow. ", text)
+        point(places["key-space"]!).doubleTap(); check("two spaces make a full stop", text == "Ana msh 3aref tomorow. ", text)
         end("Typing on the screen")
     }
 

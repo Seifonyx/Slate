@@ -62,8 +62,8 @@ import re, sys
 t = [l for l in open(sys.argv[1]) if " Keyboard[" in l]
 n = [int(x) for l in t for x in re.findall(r"(\d+) at once", l)]
 mb = [int(x) for l in t for x in re.findall(r"opened.*: (\d+) MB", l)]
-# testReturning closes the page 15 times with the keyboard up, and iOS doesn't tell the keyboard
-ok = [len(n) > 50, max(n, default=99) <= 18, len(mb) > 9 and max(mb[-5:]) <= max(mb[2:5]) + 12]
+# testReturning closes the page 15 times with the keyboard up, and iOS doesn't tell the keyboard: six may stay (makeRoom)
+ok = [len(n) > 50, max(n, default=99) <= 7, len(mb) > 9 and max(mb[-5:]) <= max(mb[2:5]) + 12]
 print(f"  opened {len(n)} times, {max(n, default=0)} at once at most, {mb[2:5]} MB at first and {mb[-5:]} at the end")
 print(f"Memory checks: {sum(ok)} of 3 right -- {'PASS' if all(ok) else 'FAIL'}")
 PY

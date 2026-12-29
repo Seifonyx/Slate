@@ -43,5 +43,22 @@ struct Diary {
         return cut
     }
     func still(_ mb: Int) { if abs(mb - store.integer(forKey: "open at")) > 1 { store.set(mb, forKey: "open at") } }
+    /// How long this process has been there, in thousandths of a second.
+    static func sinceStart() -> Int {
+        var info = kinfo_proc(), size = MemoryLayout<kinfo_proc>.stride, name: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, getpid()]
+        guard sysctl(&name, 4, &info, &size, nil, 0) == 0 else { return 0 }
+        let t = info.kp_proc.p_starttime
+        return max(0, Int((Date().timeIntervalSince1970 - Double(t.tv_sec) - Double(t.tv_usec) / 1e6) * 1000))
+    }
+    func started(_ ms: Int) {
+        store.set(store.integer(forKey: "starts") + 1, forKey: "starts")
+        store.set(max(ms, store.integer(forKey: "slowest start")), forKey: "slowest start")
+    }
+    /// iOS made one and never showed it.
+    func dropped() { store.set(store.integer(forKey: "dropped") + 1, forKey: "dropped") }
+    var starts: String {
+        let n = store.integer(forKey: "starts"), s = Double(store.integer(forKey: "slowest start")) / 1000
+        return "Started \(n) times by iOS, in \(String(format: "%.1f", s)) s at most, \(store.integer(forKey: "dropped")) not shown."
+    }
     func closed() { store.removeObject(forKey: "open at") }
 }
