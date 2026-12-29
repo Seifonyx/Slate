@@ -29,7 +29,7 @@ final class PanelView: UIView, UITableViewDataSource, UITableViewDelegate {
     private var options = Options(), access = true, facts = [String]()
     private(set) var tab = Tab.clips
     private var sections = [Section]()
-    private let table = UITableView(frame: .zero, style: .grouped), empty = UILabel(), emptyAdd = UIButton(type: .system)
+    private let table = UITableView(frame: .zero, style: .plain), empty = UILabel(), emptyAdd = UIButton(type: .system)
     private let back = UIButton(type: .system), tabs = UISegmentedControl(items: Tab.allCases.map(\.name))
     /// Clearing asks once more.
     private var sure = false
@@ -41,7 +41,7 @@ final class PanelView: UIView, UITableViewDataSource, UITableViewDelegate {
         table.dataSource = self; table.delegate = self; table.backgroundColor = .clear; table.separatorStyle = .none
         table.register(CardCell.self, forCellReuseIdentifier: "card"); table.register(SettingCell.self, forCellReuseIdentifier: "setting")
         table.rowHeight = UITableView.automaticDimension; table.estimatedRowHeight = 46; table.sectionHeaderTopPadding = 0
-        table.sectionFooterHeight = 0; table.contentInset.bottom = 8
+        table.contentInset.bottom = 8; table.register(HeadCell.self, forCellReuseIdentifier: "head")
         empty.numberOfLines = 0; empty.textAlignment = .center; empty.accessibilityIdentifier = "panel-empty"
         empty.font = .systemFont(ofSize: 15); empty.adjustsFontSizeToFitWidth = true; empty.minimumScaleFactor = 0.8
         emptyAdd.titleLabel?.font = .systemFont(ofSize: 16, weight: .medium); emptyAdd.layer.cornerRadius = 9; emptyAdd.layer.cornerCurve = .continuous
@@ -114,7 +114,6 @@ final class PanelView: UIView, UITableViewDataSource, UITableViewDelegate {
         case .phrases: empty.text = "Type something short and get something long: adr and a space writes out your address."; emptyAdd.setTitle("Add a phrase", for: .normal)
         default: empty.text = "Words you use often show up here by themselves. Add a name, and it is never corrected but typos in it are."; emptyAdd.setTitle("Add a word", for: .normal)
         }
-        // once only: asked twice in a row, iOS drew every header twice, one over the other, and their buttons took no taps
         table.reloadData(); setNeedsLayout()
     }
 
@@ -152,11 +151,12 @@ final class PanelView: UIView, UITableViewDataSource, UITableViewDelegate {
     // MARK: The list
 
     func numberOfSections(in t: UITableView) -> Int { sections.count }
-    func tableView(_ t: UITableView, numberOfRowsInSection s: Int) -> Int { sections[s].rows.count }
-    func tableView(_ t: UITableView, heightForHeaderInSection s: Int) -> CGFloat { 34 }
+    func tableView(_ t: UITableView, numberOfRowsInSection s: Int) -> Int { sections[s].rows.count + 1 }
+    func tableView(_ t: UITableView, heightForRowAt at: IndexPath) -> CGFloat { at.row == 0 ? 34 : UITableView.automaticDimension }
 
-    func tableView(_ t: UITableView, viewForHeaderInSection s: Int) -> UIView? {
-        let head = SectionHead(), g = sections[s]
+    /// The name of a group is its first row. As a header iOS tells of it and its buttons twice, to the tests and to VoiceOver.
+    private func headCell(_ t: UITableView, _ s: Int) -> UITableViewCell {
+        let cell = t.dequeueReusableCell(withIdentifier: "head") as! HeadCell, g = sections[s]
         var buttons = [SectionHead.Button]()
         for a in [g.act, g.more].compactMap({ $0 }) {
             switch a {
@@ -166,14 +166,15 @@ final class PanelView: UIView, UITableViewDataSource, UITableViewDelegate {
                 buttons.append(.init(title: sure ? "Really?" : a == .clear ? "Clear" : "Forget all", isStrong: sure, says: a == .clear ? "Clear the copies" : "Forget all words", id: "panel-clear") { [weak self] in self?.act(a) })
             }
         }
-        head.show(g.name, buttons, palette)
-        return head
+        cell.head.show(g.name, buttons, palette)
+        return cell
     }
 
     func tableView(_ t: UITableView, cellForRowAt at: IndexPath) -> UITableViewCell {
-        let rows = sections[at.section].rows, row = rows[at.row]
+        if at.row == 0 { return headCell(t, at.section) }
+        let rows = sections[at.section].rows, index = at.row - 1, row = rows[index]
         // counted through all groups, as the tests and VoiceOver do
-        let n = sections[..<at.section].reduce(0) { $0 + $1.rows.count } + at.row
+        let n = sections[..<at.section].reduce(0) { $0 + $1.rows.count } + index
         switch row {
         case .clip, .phrase, .word:
             let cell = t.dequeueReusableCell(withIdentifier: "card", for: at) as! CardCell
@@ -200,7 +201,7 @@ final class PanelView: UIView, UITableViewDataSource, UITableViewDelegate {
             return cell
         case .toggle, .pick, .facts:
             let cell = t.dequeueReusableCell(withIdentifier: "setting", for: at) as! SettingCell
-            cell.place(isFirst: at.row == 0, isLast: at.row == rows.count - 1, palette)
+            cell.place(isFirst: index == 0, isLast: index == rows.count - 1, palette)
             switch row {
             case .toggle(let name, let id, let path):
                 cell.showToggle(name, options[keyPath: path], id, palette) { [weak self] on in
@@ -223,11 +224,11 @@ final class PanelView: UIView, UITableViewDataSource, UITableViewDelegate {
 
     func tableView(_ t: UITableView, didSelectRowAt at: IndexPath) {
         t.deselectRow(at: at, animated: false)
-        if case .clip(let c) = sections[at.section].rows[at.row] { insert(c.text) }
+        if at.row > 0, case .clip(let c) = sections[at.section].rows[at.row - 1] { insert(c.text) }
     }
 
     func tableView(_ t: UITableView, trailingSwipeActionsConfigurationForRowAt at: IndexPath) -> UISwipeActionsConfiguration? {
-        guard case .clip(let c) = sections[at.section].rows[at.row] else { return nil }
+        guard at.row > 0, case .clip(let c) = sections[at.section].rows[at.row - 1] else { return nil }
         return UISwipeActionsConfiguration(actions: [UIContextualAction(style: .destructive, title: "Delete") { [weak self] _, _, done in
             self?.clips.remove(c.text); done(true); self?.refresh()
         }])

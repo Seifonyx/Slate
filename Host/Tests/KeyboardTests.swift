@@ -34,7 +34,9 @@ final class KeyboardTests: XCTestCase {
         for i in 0..<18 {
             if e.exists, e.frame.height > 0, e.frame.minY > box.minY + 50, e.frame.maxY < box.maxY - 4 { return true }
             let up = i > 8
-            point(CGPoint(x: 90, y: up ? box.maxY - 90 : box.maxY - 30)).press(forDuration: 0.05, thenDragTo: point(CGPoint(x: 90, y: up ? box.maxY - 30 : box.maxY - 130)))
+            point(CGPoint(x: 90, y: up ? box.maxY - 90 : box.maxY - 30))
+                // held at the end, so that the list doesn't glide on past it
+                .press(forDuration: 0.05, thenDragTo: point(CGPoint(x: 90, y: up ? box.maxY - 30 : box.maxY - 130)), withVelocity: 250, thenHoldForDuration: 0.3)
             usleep(500_000)
         }
         return false
@@ -251,20 +253,22 @@ final class KeyboardTests: XCTestCase {
     /// alphabet, and testInstalled, which adds the keyboard, has to come first.
     func testReturning() throws {
         open("-real", "YES"); app.textViews["paper"].tap()
+        /// Apple's keyboard sometimes has one of its own above the one at the bottom.
+        func globe() -> XCUIElement { let all = app.buttons.matching(identifier: "Next keyboard"); return all.element(boundBy: max(0, all.count - 1)) }
         func arrives(_ most: Int) -> Int? {
             for n in 0...most {
                 if any("key-q").waitForExistence(timeout: n == 0 ? 0.3 : 1.6) { return n }
-                let next = app.buttons["Next keyboard"]
+                let next = globe()
                 if n < most, next.waitForExistence(timeout: 2) { next.tap() }
             }
             return nil
         }
         guard arrives(6) != nil else { check("iOS shows the keyboard", false); end("Coming back"); return }
         var rounds = [Int](), lost = 0
-        for i in 0..<32 {
+        for i in 0..<64 {
             // the page is closed with the keyboard up, as happens all day, and the next one has to get it too
-            if i > 0, i % 8 == 0 { app.terminate(); app.launch(); app.textViews["paper"].tap(); if arrives(6) == nil { lost += 1 }; print("  round \(i): a new page") }
-            app.buttons["Next keyboard"].tap(); usleep(i % 3 == 0 ? 100_000 : 700_000)
+            if i > 0, i % 4 == 0 { app.terminate(); app.launch(); app.textViews["paper"].tap(); if arrives(6) == nil { lost += 1 }; print("  round \(i): a new page") }
+            globe().tap(); usleep(i % 3 == 0 ? 100_000 : 700_000)
             if let n = arrives(6) { rounds.append(n) } else { lost += 1; picture("30-lost-\(i)"); app.textViews["paper"].tap() }
         }
         let usual = Dictionary(grouping: rounds) { $0 }.max { $0.value.count < $1.value.count }?.key ?? 0

@@ -7,6 +7,16 @@ func paintPicker(_ s: UISegmentedControl, _ p: Palette, size: CGFloat) {
     s.setTitleTextAttributes([.foregroundColor: p.onAccent, .font: UIFont.systemFont(ofSize: size, weight: .semibold)], for: .selected)
 }
 
+final class HeadCell: UITableViewCell {
+    let head = SectionHead()
+    override init(style: CellStyle, reuseIdentifier: String?) {
+        super.init(style: style, reuseIdentifier: reuseIdentifier)
+        backgroundColor = .clear; selectionStyle = .none
+        head.frame = contentView.bounds; head.autoresizingMask = [.flexibleWidth, .flexibleHeight]; contentView.addSubview(head)
+    }
+    required init?(coder: NSCoder) { nil }
+}
+
 /// The name of a group, with its buttons at the right.
 final class SectionHead: UIView {
     /// A sign or a word. In one line the compiler can't make sense of what has a value and what doesn't.
@@ -27,6 +37,7 @@ final class SectionHead: UIView {
 
     func show(_ text: String, _ buttons: [Button], _ p: Palette) {
         name.text = text; name.textColor = p.faint
+        row.arrangedSubviews.forEach { $0.removeFromSuperview() }
         for b in buttons {
             let v = UIButton(type: .system)
             if let s = b.symbol { v.setImage(symbol(s, 16, .medium), for: .normal); v.tintColor = p.ink; v.widthAnchor.constraint(equalToConstant: 46).isActive = true }
