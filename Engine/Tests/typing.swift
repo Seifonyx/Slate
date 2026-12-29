@@ -87,6 +87,34 @@ func typingChecks() {
     check("a phrase needs one word", t.brain.owner.setPhrase("a b", "x") ? "taken" : "refused", "refused")
     t.brain.owner.forgetEverything(); check("forgetting keeps the phrases", "\(t.brain.owner.phrases.count)", "1")
 
+    // typos in an added word, and the groups of the list
+    (t, p) = fresh(); t.brain.owner.add("Zamalek"); keys(t, "we live in zamlek "); check("a slip in an added word", p.before, "We live in Zamalek ")
+    keys(t, "ana f zamalk "); t.brain.owner.refuse("wnat"); check("the groups of words", t.brain.owner.mine.map { "\($0.word) \($0.kind)" }.joined(separator: ","), "Zamalek added,wnat leftAlone")
+    (t, p) = fresh(); t.brain.owner.add("Seif"); keys(t, "ana sayef enta shayef "); check("Franko near an added word stays", p.before, "Ana sayef enta shayef ")
+
+    // the word before, once it is known what follows
+    var backs = [String]()
+    for (a, b) in [("i went tp the shop ", "I went to the shop "), ("one og the best ", "One of the best "), ("i want ti go ", "I want to go "), ("it is oj the table ", "It is on the table "), ("this is mt house ", "This is my house ")] {
+        (t, p) = fresh(); keys(t, a); if p.before != b { backs.append(p.before) }
+    }
+    check("small words are put right by what follows", backs.joined(separator: ", "), "")
+    (t, p) = fresh(); keys(t, "ana msh aref te elly da "); check("not in Franko", p.before, "Ana msh aref te elly da ")
+
+    // fingers
+    (t, p) = fresh(); let all = Keys(symbols: false, width: 390, height: 240, globe: false)
+    for _ in 0..<40 { for c in "the " { if c == " " { t.space(now: .distantPast) } else { let m = Brain.place[c.asciiValue!]!; t.type(String(c), touch: Touch(x: m.x + 0.2, y: m.y + 0.1)) } } }
+    let leans = t.brain.owner.lean[UInt8(ascii: "t")]; check("it learns where a finger lands", leans.map { $0.x > 0.12 && $0.x < 0.22 && $0.y > 0.05 ? "yes" : "\($0)" } ?? "none", "yes")
+    check("and for the other keys a little", t.brain.owner.lean[UInt8(ascii: "p")].map { $0.x > 0.05 ? "yes" : "\($0)" } ?? "none", "yes")
+    var strayed = 0
+    for before in ["", "t", "th", "3a", "msh", "q", "zx"] { for (i, c) in all.cells.enumerated() { for (dx, dy) in [(0.0, 0.0), (0.27, 0.2), (-0.27, -0.2), (0.27, -0.27)] {
+        if all.at(c.midX + dx * all.unit, c.midY + dy * c.h, leaning: t.brain.owner.lean, odds: t.brain.odds(after: before, before: ["i", "am"])) != i { strayed += 1 }
+    } } }
+    check("near its middle a key is always that key", "\(strayed)", "0")
+    let t1 = all.cells.first { $0.key == .text("t") }!, edge = t1.x + 0.03 * all.unit
+    check("between two keys the likelier one", "\(all.cells[all.at(edge, t1.midY, leaning: [:], odds: t.brain.odds(after: "ba", before: ["i", "am"]))].key == .text("r") || all.cells[all.at(edge, t1.midY)].key == .text("t"))", "true")
+    check("in a number only the place counts", t.brain.odds(after: "25", before: []) == nil ? "yes" : "", "yes")
+    (t, p) = fresh(Field(corrects: true, capitals: .none, exact: true)); check("in a password too", t.odds == nil ? "yes" : "", "yes")
+
     // what comes next in Franko
     (t, p) = fresh(); keys(t, "ana msh 3aref "); check("Franko has guesses from the start", t.choices.contains { $0.kind == .next && ["enta", "law", "ezay"].contains($0.text) } ? "yes" : "\(t.choices.map(\.text))", "yes")
     t.options.franko = false; t.arrived(); check("the switch turns them off", t.choices.filter { ["enta", "law", "ezay"].contains($0.text) }.map(\.text).joined(), "")
@@ -115,6 +143,7 @@ func typingChecks() {
     let dir = FileManager.default.temporaryDirectory.appendingPathComponent("keyboard-\(getpid())"); try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: dir) }
     let o = Owner(url: dir.appendingPathComponent("words.json")); Brain(file: file, owner: o).undone("Teh"); o.save()
+    check("an old count of words is still read", (try? JSONDecoder().decode(Typist.Tally.self, from: Data("{\"words\":7,\"fixed\":2,\"takenBack\":1}".utf8))).map { "\($0.words) \($0.aimed)" } ?? "", "7 0")
     check("learned words are saved", "\(Brain(file: file, owner: Owner(url: dir.appendingPathComponent("words.json"))).look("teh", before: ["you"], fresh: false).fix ?? "stays")", "stays")
     try? Data("{\"words\":{\"zorblax\":{\"n\":5,\"day\":1,\"keep\":true}},\"pairs\":{},\"franko\":0.5}".utf8).write(to: dir.appendingPathComponent("old.json"))
     check("what an older version learned is still there", Owner(url: dir.appendingPathComponent("old.json")).mine.map(\.word).joined(), "zorblax")

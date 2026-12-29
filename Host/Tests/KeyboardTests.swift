@@ -26,6 +26,18 @@ final class KeyboardTests: XCTestCase {
         return false
     }
     private func any(_ id: String) -> XCUIElement { app.descendants(matching: .any).matching(identifier: id).firstMatch }
+    private func tab(_ name: String) { any("panel-tabs").buttons[name].tap(); usleep(400_000) }
+    /// Scrolls the panel until this can be tapped.
+    private func reach(_ e: XCUIElement) -> Bool {
+        let box = any("panel").frame
+        for _ in 0..<9 {
+            if e.exists, e.frame.minY > box.minY + 50, e.frame.maxY < box.maxY - 4 { return true }
+            let up = e.exists && e.frame.minY <= box.minY + 50
+            point(CGPoint(x: 90, y: up ? box.maxY - 90 : box.maxY - 30)).press(forDuration: 0.05, thenDragTo: point(CGPoint(x: 90, y: up ? box.maxY - 30 : box.maxY - 130)))
+            usleep(500_000)
+        }
+        return false
+    }
     /// All keys from one look at the screen: asking for each takes a second.
     private func learnPlaces() throws {
         places = [:]
@@ -125,7 +137,7 @@ final class KeyboardTests: XCTestCase {
         check("a new copy is offered at once", any("bar-0").waitForExistence(timeout: 4) && any("bar-0").label.hasPrefix("Paste"), any("bar-0").label)
         any("bar-clipboard").tap()
         check("the copy is in the list", app.staticTexts["See you at the cafe at 7"].waitForExistence(timeout: 4)); picture("4-clipboard")
-        any("panel-settings").tap(); check("settings", any("set-correct").waitForExistence(timeout: 3)); picture("5-settings"); any("panel-back").tap()
+        tab("Settings"); check("settings are one tap away", any("set-correct").waitForExistence(timeout: 3)); picture("5-settings"); tab("Copied")
         any("panel-more").tap(); press("zzz"); check("a search for what isn't there", !any("found-0").exists)
         press("<<<cafe"); check("copies are searched", any("found-0").waitForExistence(timeout: 3) && any("found-0").label.contains("cafe")); picture("12-clipboard-search")
         any("find-end").tap(); check("and back to the list", any("clip-0").waitForExistence(timeout: 3))
@@ -138,18 +150,21 @@ final class KeyboardTests: XCTestCase {
     func testOwnWords() throws {
         open()
         XCTAssertTrue(any("key-q").waitForExistence(timeout: 10)); try learnPlaces()
-        any("bar-clipboard").tap(); any("panel-settings").tap(); any("go-phrases").tap(); picture("13-no-phrases")
-        any("panel-more").tap(); press("adr"); point(places["key-enter"]!).tap()
+        any("bar-clipboard").tap(); tab("Phrases"); picture("13-no-phrases")
+        any("panel-first").tap(); press("adr"); point(places["key-enter"]!).tap()
         press("12 nile street"); picture("14-new-phrase"); any("find-save").tap()
         check("the phrase is in its list", any("phrase-0").waitForExistence(timeout: 3)); picture("15-phrases")
-        any("panel-back").tap(); any("go-words").tap(); any("panel-more").tap()
+        tab("Words"); any("panel-first").tap()
         point(places["key-shift"]!).tap(); press("zamalek"); any("find-save").tap()
         check("the word is in its list", any("word-0").waitForExistence(timeout: 3)); picture("16-words")
-        any("panel-back").tap(); check("settings again", any("set-franko").waitForExistence(timeout: 3))
-        picture("17-settings"); app.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.93)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.72)))
+        check("under what was added by hand", app.staticTexts["Added by you"].exists)
+        tab("Settings"); check("settings", any("set-correct").waitForExistence(timeout: 3))
+        picture("17-settings")
         // that it changes the keyboard is in testInstalled: only iOS makes room for a higher one
-        sleep(1); picture("18-settings-more"); check("the height can be chosen", any("set-height").buttons["High"].waitForExistence(timeout: 3))
-        any("panel-back").tap(); any("panel-back").tap(); sleep(1); try learnPlaces()
+        check("the height can be chosen", reach(any("set-height"))); picture("18-settings-more")
+        check("vibration has its strength", reach(any("set-strength"))); any("set-tap").tap(); usleep(500_000)
+        check("and without it there is none", !any("set-strength").exists); picture("19-settings-sound")
+        any("panel-back").tap(); sleep(1); try learnPlaces()
         press("adr "); check("the phrase is written out", text == "12 nile street ", text)
         press("zama"); check("the word is offered", (0..<3).contains { any("bar-\($0)").label == "Zamalek" })
         press("<<<<25"); any("key-symbols").tap(); try learnPlaces(); press("*4"); picture("20-sum")
@@ -218,14 +233,14 @@ final class KeyboardTests: XCTestCase {
             point(CGPoint(x: t.x + 1, y: (t.y + g.y) / 2)).tap(); usleep(700_000); check("the gaps between the keys work", text.count == n + 1, text); press("<")
             press(" so "); draw("or"); sleep(1); check("a line becomes a word", text.count > 19, text); picture("7-installed-typed")
             any("key-emoji").tap(); check("the emoji open", any("emoji-0-0").waitForExistence(timeout: 4)); picture("29-installed-emoji"); any("emoji-back").tap(); sleep(1)
-            any("bar-clipboard").tap(); any("panel-settings").tap(); sleep(1)
-            for _ in 0..<2 { app.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.88)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.7))) }
-            let facts = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'MB in use'")).firstMatch
-            print("  \(facts.exists ? facts.label : "no facts")"); picture("28-facts")
-            let high = any("set-height").buttons["High"], low = any("panel").frame.height
-            if high.waitForExistence(timeout: 3) { high.tap(); sleep(1); picture("32-installed-high") }
+            any("bar-clipboard").tap(); tab("Settings")
+            let high = any("set-height").buttons["High"], low = any("panel").frame.height, there = reach(high)
+            check("the height is in the settings", there)
+            if there { high.tap(); sleep(1); picture("32-installed-high") }
             check("the keys can be made higher", any("panel").frame.height > low + 20, "\(low) \(any("panel").frame.height)")
             any("set-height").buttons["Normal"].tap(); sleep(1); check("and normal again", abs(any("panel").frame.height - low) < 1)
+            let facts = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'MB in use'")).firstMatch
+            _ = reach(facts); print("  \(facts.exists ? facts.label : "no facts")"); picture("28-facts")
         }
         end("Installed keyboard")
     }

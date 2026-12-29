@@ -3,6 +3,10 @@ import UIKit
 protocol KeysViewDelegate: AnyObject {
     func keys(_ view: KeysView, pressed key: Key, touch: Touch?)
     func keysDown(_ key: Key)
+    /// Where the fingers land and which letters are likely, for a touch between two keys. Nil: only the place counts.
+    func keysAim() -> (lean: [UInt8: Touch], odds: [UInt8: Float])?
+    /// Such a touch went to another key than the one right under it.
+    func keysAimed()
     func keysDelete(words: Bool)
     func keysMove(by characters: Int)
     func keysBringBack()
@@ -144,7 +148,11 @@ final class KeysView: UIView {
             if gliding != nil { continue }
             // the next thumb is down: the key before it counts now
             for (old, p) in pressed where !p.done { commit(old, p) }
-            let at = t.location(in: self), i = keys.at(at.x, at.y), key = keys.cells[i].key
+            let at = t.location(in: self), under = keys.at(at.x, at.y)
+            var i = under
+            if !symbols, let aim = delegate?.keysAim() { i = keys.at(at.x, at.y, leaning: aim.lean, odds: aim.odds) }
+            if i != under { delegate?.keysAimed() }
+            let key = keys.cells[i].key
             let press = Press(cell: i, spot: at)
             pressed[t] = press
             delegate?.keysDown(key)

@@ -47,12 +47,38 @@ public struct Keys {
     }
 
     /// The key at or nearest to a point: there are no dead places between keys.
-    public func at(_ x: Double, _ y: Double) -> Int {
+    public func at(_ x: Double, _ y: Double, leaning: [UInt8: Touch] = [:], odds: [UInt8: Float]? = nil) -> Int {
         func far(_ c: Cell) -> Double {
             let dx = max(c.x - x, 0, x - c.x - c.w), dy = max(c.y - y, 0, y - c.y - c.h)
             return dx * dx + dy * dy * 4
         }
-        return cells.indices.min { far(cells[$0]) < far(cells[$1]) }!
+        let near = cells.indices.min { far(cells[$0]) < far(cells[$1]) }!
+        guard letter(near) != nil, !leaning.isEmpty || odds != nil else { return near }
+        // between two keys: the one this finger more likely went for. Close to the middle of a key it is always that key.
+        let n = off(near, x, y)
+        if abs(n.x) < 0.3, abs(n.y) < 0.3 { return near }
+        func score(_ i: Int) -> Float {
+            let c = letter(i)!, l = c == 0 ? nil : leaning[c], d = off(i, x, y)
+            let dx = (d.x - (l?.x ?? 0)) / 0.27, dy = (d.y - (l?.y ?? 0)) / 0.27
+            return -(dx * dx + dy * dy) / 2 + (odds?[c] ?? 0)
+        }
+        // never further into the next key than a quarter of it
+        let could = cells.indices.filter { i in letter(i) != nil && { abs($0.x) < 0.76 && abs($0.y) < 0.76 }(off(i, x, y)) }
+        return could.max { score($0) < score($1) } ?? near
+    }
+
+    /// The letter on a key; 0 for what ends a word; nil for the rest, which only their own place hits.
+    private func letter(_ i: Int) -> UInt8? {
+        switch cells[i].key {
+        case .space: return 0
+        case .text(let s): let c = s.utf8.first!; return c == 46 || c == 44 ? 0 : Brain.place[c] == nil ? nil : c
+        default: return nil
+        }
+    }
+    /// How far from the middle of a key, in keys. A wide one has a wide middle.
+    private func off(_ i: Int, _ x: Double, _ y: Double) -> Touch {
+        let c = cells[i], dx = x - c.midX, room = (c.w - unit) / 2
+        return Touch(x: Float((dx > 0 ? max(0, dx - room) : min(0, dx + room)) / unit), y: Float((y - c.midY) / c.h))
     }
 
     /// The same point as the autocorrect counts: in keys from the middle of q.

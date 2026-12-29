@@ -14,7 +14,8 @@ that fixes English and leaves Franko alone, a clipboard. The name is in `ci/name
 ## Map
 - `Engine/Sources`: no UIKit, runs anywhere. `Brain` decides what was meant, `WordFile` reads words.bin, `Franko` is how words sound,
   `Swipe` reads a word from a line, `Emoji` finds emoji, `Owner` what it learned, `Typist` turns keys into text (undo, capitals, full stops), `Clips` the clipboard's list, `Keys` where keys are.
-- `Keyboard/Sources`: `Board` is the whole keyboard, `KeysView` the touches, `BarView`, `PanelView` (clipboard and settings).
+- `Keyboard/Sources`: `Board` is the whole keyboard, `KeysView` the touches, `BarView`. `Panel/` is what takes the place of the keys:
+  four tabs (Copied, Phrases, Words, Settings), each a list of named groups. A new setting is one line in `PanelView.fill`.
   `FindView` is the line the keys write into for the keyboard itself: emoji and clipboard search, a new word, a new phrase (`Board.Ask`).
   `Kept` is read once and shared by every keyboard iOS makes in one process; `Diary` counts the times iOS ended it while it was open.
   `Keyboard/Extension` is what iOS starts. iOS keeps every controller it makes, one per switch, so each has a `Board` only while it is
@@ -35,7 +36,17 @@ that fixes English and leaves Franko alone, a clipboard. The name is in `ci/name
 - `Owner.Saved` reads what older versions wrote: a new field needs `decodeIfPresent`, or everything learned is lost.
 - `Franko.skeleton` and `skeleton` in tools/build_lexicon.py have the same rules: change both.
 
+- `Keys.at` with `Brain.odds`: a touch between two keys goes to the likelier letter (Franko's and English's letters, weighed by
+  `language`). Within 0.3 of a key's middle it is always that key; in numbers and exact fields only the place counts. This is what
+  helps Franko, which is never corrected. `Owner.lean` is where this person's fingers land, learned from words that are certain.
+- `Brain.again`: with the next English word known, the word before is looked at once more. Delete takes both back.
+- An English word is changed into another only when every wrong letter was hit near the right one (`Change.beside`).
+- Words added by hand (`Owner.added`) are put right when they are typed wrong. Learned ones aren't: they may be another Franko spelling.
+
 ## Test
+- `Engine/Tests/people.swift` types whole messages with sloppy fingers. `tools/tests/people.sh judge` (this PC, 20 s) gives the
+  numbers to compare: 1.1.0 left 660 of 2662 English slips and 986 of 1051 Franko ones, 1.2.0 leaves 334 and 625, and spoils no right word.
+  Tune with `tune.sh` on the `tune` half only. The fingers are made up, so the phone may differ.
 - Engine, on this PC in 20 seconds: `wsl -d Ubuntu -- bash /mnt/d/Development/Projects/Keyboard/Engine/test.sh -v` (Git Bash:
   `MSYS_NO_PATHCONV=1`). It uses the Swift that is already in that Ubuntu. UIKit can't be checked here, only read:
   `swiftc -frontend -parse`.

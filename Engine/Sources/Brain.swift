@@ -31,14 +31,23 @@ public final class Brain {
         var margin: Float = 2.2          // how much better a fix has to be than what was typed
         var realWord: Float = 3.2        // the same when an English word was typed (cant, ill)
         var digit: Float = 3.5           // more, when there is a number in it
-        var missing: Float = 6.0, missingDouble: Float = 3.8, apostrophe: Float = 0.6
+        var missing: Float = 5.4, missingDouble: Float = 3.8, apostrophe: Float = 0.6
         var extra: Float = 6.2, extraDouble: Float = 3.4, extraBeside: Float = 4.4
         var swapped: Float = 4.4
-        var wrong: Float = 8.2, vowel: Float = 5.6, alike: Float = 6.6
-        var firstLetter: Float = 1.6
+        var wrong: Float = 11.5, vowel: Float = 5.6, alike: Float = 6.6
+        var firstLetter: Float = 0.8     // more, when the first letter is another one
+        var firstGone: Float = 1.6       // and when it is missing or too many: eno isn't no
         var space: Float = 4.2
+        var other: Float = 3.4             // for an English word typed instead of the one beside it on the keys
+        var back: Float = 0.3            // more, to go back to the word before
+        var odds: Float = 0.7            // how much the letters before count for a touch between two keys
+        var wide: Float = 0.34, tall: Float = 0.4   // how far from the middle of a key fingers land
         var name: Float = 4.2            // how rare English words are that no list has
         var newFranko: Float = 1.6       // the same for Franko
+        static let names: [String: WritableKeyPath<Weights, Float>] = [
+            "margin": \.margin, "realWord": \.realWord, "missing": \.missing, "missingDouble": \.missingDouble, "extra": \.extra, "extraDouble": \.extraDouble,
+            "extraBeside": \.extraBeside, "swapped": \.swapped, "wrong": \.wrong, "vowel": \.vowel, "alike": \.alike, "firstLetter": \.firstLetter, "firstGone": \.firstGone,
+            "space": \.space, "name": \.name, "newFranko": \.newFranko, "other": \.other, "back": \.back, "odds": \.odds, "wide": \.wide, "tall": \.tall]
     }
     var w = Weights()
     /// For the tests: as if no list of Franko existed.
@@ -82,8 +91,8 @@ public final class Brain {
         return p
     }()
 
-    private static func off(_ a: Touch, _ b: Touch) -> Float {
-        let dx = (a.x - b.x) / 0.37, dy = (a.y - b.y) / 0.4
+    private func off(_ a: Touch, _ b: Touch) -> Float {
+        let dx = (a.x - b.x) / w.wide, dy = (a.y - b.y) / w.tall
         return (dx * dx + dy * dy) / 2
     }
 
@@ -96,30 +105,54 @@ public final class Brain {
         if Self.vowels.contains(typed) && Self.vowels.contains(c) { cost = w.vowel }
         else if Self.alike.contains([typed, c]) { cost = w.alike }
         guard let a = Self.place[typed], let b = Self.place[c] else { return cost }
-        let at = touch ?? a
-        return min(cost, max(0, Self.off(at, b) - Self.off(at, a)) + 0.5)
+        guard let at = touch else { return min(cost, max(0, off(a, b) - off(a, a)) + 0.5) }
+        return min(cost, max(0, off(at, leaning(c, b)) - off(at, leaning(typed, a))) + 0.5)
+    }
+
+    /// The middle of a key, as far as this person's fingers are concerned.
+    private func leaning(_ c: UInt8, _ p: Touch) -> Touch { owner.lean[c].map { Touch(x: p.x + $0.x, y: p.y + $0.y) } ?? p }
+
+    /// How likely each letter is to come next, for a touch between two keys. Franko and English both have their say, as much as
+    /// the words before are one or the other. The edge of a word (a space, a full stop) is under 0. Nil in a number.
+    public func odds(after word: String, before: [String]) -> [UInt8: Float]? {
+        let b = Array(word.lowercased().utf8)
+        if !b.isEmpty, b.allSatisfy({ (48...57).contains($0) }) { return nil }
+        var last = [0, 0]
+        for c in b.suffix(2) { guard let i = WordFile.place(c) else { return nil }; last = [last[1], i] }
+        // what is typed so far tells more than the words before
+        let lower = String(decoding: b, as: UTF8.self)
+        var z = language(before)
+        if b.count > 1 { z = max(-4, min(4, z + max(-3, min(3, (file.letters(lower, franko: true) - file.letters(lower, franko: false)) * 0.6)))) }
+        let en = 1 / (1 + exp(z)), fr = 1 - en
+        var out = [UInt8: Float]()
+        for c in [UInt8](97...122) + [UInt8](48...57) + [0] {
+            let i = c == 0 ? 0 : WordFile.place(c)!
+            out[c] = log(en * exp(file.letter(i, after: last[0], last[1], franko: false)) + fr * exp(file.letter(i, after: last[0], last[1], franko: true)) + 1e-4) * w.odds
+        }
+        return out
     }
 
     // MARK: Words that could have been meant
 
-    struct Found { var id: Int, cost: Float, plain: Bool }
+    /// What is different: nothing but an apostrophe, only letters beside the right ones, or more.
+    enum Change: Int { case plain, beside, more }
+    struct Found { var id: Int, cost: Float, change: Change }
 
     /// Walks the tree of words, letting go of a branch once it has cost more than a word could make up for.
     func meant(_ typed: [UInt8], _ touches: [Touch?]) -> [Found] {
         let n = typed.count
         guard n > 0, n <= 24 else { return [] }
         let limit: Float = n <= 2 ? 5 : n == 3 ? 7 : n == 4 ? 9.5 : n <= 7 ? 12 : 15
-        var found = [Int: (Float, Bool)](), top = Float.infinity
+        var found = [Int: (Float, Change)](), top = Float.infinity
 
-        func done(_ node: Int, _ cost: Float, _ plain: Bool) {
+        func done(_ node: Int, _ cost: Float, _ plain: Change) {
             let id = file.wordAt[node]
             guard id != WordFile.none else { return }
             let i = Int(id)
             if cost < found[i]?.0 ?? .infinity { found[i] = (cost, plain) }
             top = min(top, cost - file.alone(i))
         }
-        // plain: nothing but apostrophes were added
-        func walk(_ node: Int, _ i: Int, _ cost: Float, _ plain: Bool, _ last: UInt8) {
+        func walk(_ node: Int, _ i: Int, _ cost: Float, _ plain: Change, _ last: UInt8) {
             if cost > limit || cost + Float(file.best[node]) / 8 > top + 7 { return }
             if i == n { done(node, cost, plain) }
             let f = Int(file.first[node])
@@ -131,13 +164,16 @@ public final class Brain {
                 }
                 if i < n {
                     if typed[i] == c { walk(k, i + 1, cost, plain, c) }
-                    else { walk(k, i + 1, cost + slip(typed[i], touches[i], c) + (i == 0 ? w.firstLetter : 0), false, c) }
+                    else {
+                        let s = slip(typed[i], touches[i], c)
+                        walk(k, i + 1, cost + s + (i == 0 ? w.firstLetter : 0), plain != .more && s < 3 && touches[i] != nil ? .beside : .more, c)
+                    }
                     if i + 1 < n, typed[i + 1] == c, typed[i] != c, let k2 = file.child(k, typed[i]) {
-                        walk(k2, i + 2, cost + w.swapped + (i == 0 ? 0.6 : 0), false, typed[i])
+                        walk(k2, i + 2, cost + w.swapped + (i == 0 ? 0.6 : 0), .more, typed[i])
                     }
                 }
                 // a letter that was left out
-                walk(k, i, cost + (c == last ? w.missingDouble : w.missing) + (i == 0 ? w.firstLetter : 0), false, c)
+                walk(k, i, cost + (c == last ? w.missingDouble : w.missing) + (i == 0 ? w.firstGone : 0), .more, c)
             }
             // a letter too many
             if i < n {
@@ -145,11 +181,25 @@ public final class Brain {
                 if i > 0, typed[i] == typed[i - 1] { c = w.extraDouble }
                 else if typed[i] == 39 { c = w.apostrophe }
                 else if (i > 0 && beside(typed[i], typed[i - 1])) || (i + 1 < n && beside(typed[i], typed[i + 1])) { c = w.extraBeside }
-                walk(node, i + 1, cost + c + (i == 0 ? w.firstLetter : 0), false, last)
+                walk(node, i + 1, cost + c + (i == 0 ? w.firstGone : 0), .more, last)
             }
         }
-        walk(0, 0, 0, true, 0)
-        return found.map { Found(id: $0.key, cost: $0.value.0, plain: $0.value.1) }
+        walk(0, 0, 0, .plain, 0)
+        return found.map { Found(id: $0.key, cost: $0.value.0, change: $0.value.1) }
+    }
+
+    /// The same for one word that no list has: what it would cost to have meant it.
+    private func cost(_ typed: [UInt8], _ touches: [Touch?], _ word: [UInt8]) -> Float {
+        let n = typed.count, m = word.count
+        if abs(n - m) > 2 { return .infinity }
+        var d = [[Float]](repeating: [Float](repeating: .infinity, count: m + 1), count: n + 1); d[0][0] = 0
+        for i in 0...n { for j in 0...m {
+            if i > 0, j > 0 { d[i][j] = min(d[i][j], d[i - 1][j - 1] + (typed[i - 1] == word[j - 1] ? 0 : slip(typed[i - 1], touches[i - 1], word[j - 1]) + (i == 1 ? w.firstLetter : 0))) }
+            if j > 0 { d[i][j] = min(d[i][j], d[i][j - 1] + (j > 1 && word[j - 1] == word[j - 2] ? w.missingDouble : w.missing)) }
+            if i > 0 { d[i][j] = min(d[i][j], d[i - 1][j] + (i > 1 && typed[i - 1] == typed[i - 2] ? w.extraDouble : w.extra)) }
+            if i > 1, j > 1, typed[i - 1] == word[j - 2], typed[i - 2] == word[j - 1] { d[i][j] = min(d[i][j], d[i - 2][j - 2] + w.swapped) }
+        } }
+        return d[n][m]
     }
 
     private func beside(_ a: UInt8, _ b: UInt8) -> Bool {
@@ -161,11 +211,12 @@ public final class Brain {
 
     /// `before`: the words of this message before the one being typed. `fresh`: it starts a sentence.
     /// `named`: the person pressed shift for it. Not known: every capital that doesn't start a sentence.
-    public func look(_ typed: String, before: [String], fresh: Bool, touches: [Touch?] = [], named: Bool? = nil) -> Look {
+    /// `next`: the word that came after it, when it is looked at once more.
+    public func look(_ typed: String, before: [String], fresh: Bool, touches: [Touch?] = [], named: Bool? = nil, next: String? = nil) -> Look {
         var out = Look(typed: typed)
         let lower = typed.lowercased().replacingOccurrences(of: "\u{2019}", with: "'")
         guard !lower.isEmpty else {
-            out.others = next(before: before, fresh: fresh)
+            out.others = self.next(before: before, fresh: fresh)
             return out
         }
         if let long = owner.phrase(lower) ?? owner.shortcuts[lower] { out.fix = long; out.isPhrase = true; return out }
@@ -174,34 +225,53 @@ public final class Brain {
         guard plain, bytes.count <= 24, bytes.contains(where: { $0 > 57 }) else { return out }
 
         let (b, e) = context(before, fresh)
-        let z = language(before)
+        let z = language(before + (next.map { [$0] } ?? []))
         let en = -log(1 + exp(z)), fr = -log(1 + exp(-z))
+        let then = next.flatMap { file.id($0.lowercased()) }
+        if next != nil, then == nil { return out }
+        // how well the next word goes after this one; after a word nobody knows it is as likely as anywhere
+        func goesOn(_ id: Int?) -> Float { then.map { id == nil ? log(0.35) + file.alone($0) : file.logp($0, after: id, b) } ?? 0 }
+        let mine = owner.following(fresh ? "^" : before.last)
+        func likely(_ id: Int) -> Float { owner.likely(file.shown(id).lowercased(), file.logp(id, after: b, e), after: mine?.0, mine?.1 ?? 0) }
         let at = touches.count == bytes.count ? touches : [Touch?](repeating: nil, count: bytes.count)
         let own = file.id(lower), number = bytes.contains { $0 < 58 && $0 != 39 }
 
         // everything it could be, the best first
-        var could = [(text: String, score: Float, plain: Bool, id: Int)]()
+        var could = [(text: String, score: Float, change: Change, id: Int)]()
         for f in meant(bytes, at) where f.id != own {
-            could.append((file.shown(f.id), en - f.cost + file.logp(f.id, after: b, e), f.plain, f.id))
+            let n = file.length(f.id)
+            // mazzika isn't masks: nobody hits two letters too many
+            if n + 2 <= bytes.count, f.change != .plain { continue }
+            // pf is a slip, but not for PC
+            if n < 4, f.change != .plain, file.has(f.id, WordFile.Flag.proper), n > 1, file.shown(f.id).utf8.allSatisfy({ $0 < 97 }) { continue }
+            could.append((file.shown(f.id), en - f.cost + likely(f.id) + goesOn(f.id), f.change, f.id))
         }
-        if bytes.count >= 4, own == nil { could += apart(bytes, b, e).map { ($0.text, $0.score + en, false, -1) } }
+        if bytes.count >= 4, own == nil { could += apart(bytes, b, e).map { ($0.text, $0.score + en + goesOn(nil), .more, -1) } }
+        if own == nil, bytes.count > 2, next == nil {
+            for (word, n) in owner.added where word != lower {
+                let c = cost(bytes, at, Array(word.utf8))
+                if c < (bytes.count < 5 ? 5 : 9) { could.append((owner.written(word) ?? word, -8.5 + log(Float(min(n + 1, 40))) - c + goesOn(nil), .more, -2)) }
+            }
+        }
         could.sort { $0.score > $1.score }
 
         // what was typed, taken as it is
-        var asEnglish = en + file.letters(lower, franko: false) - w.name
-        if let own { asEnglish = max(asEnglish, en + max(file.logp(own, after: b, e), -13.5)) }
-        let stays = log(exp(asEnglish) + exp(fr + franko(lower)))
+        var asEnglish = en + file.letters(lower, franko: false) - w.name + goesOn(nil)
+        if let own { asEnglish = max(asEnglish, en + max(likely(own), -13.5) + goesOn(own)) }
+        let stays = log(exp(asEnglish) + exp(fr + franko(lower) + goesOn(nil)))
 
-        if let first = could.first, mayChange(typed, lower, bytes, z, own) {
+        if let first = could.first, mayChange(typed, lower, bytes, at, z, own) {
             // in the middle of Franko an English word has to be all the clearer
-            var need = (own == nil ? w.margin : w.realWord) + max(0, z) * 0.6
-            if number { need += w.digit }
+            var need = (own == nil ? w.margin : first.change == .plain ? w.realWord : w.other) + max(0, z) * 0.6 + (next == nil ? 0 : w.back)
+            if number { need += slippedUp(bytes, at) ? 1 : w.digit }
             if z < 1, Self.classics.contains(lower) { need -= 2.5 }
+            // sokhn, khod: hardly any English word has it
+            if lower.contains("kh") { need += 2.5 }
             // a capital in the middle of a sentence was asked for: a name
             if own == nil, typed.first!.isUppercase { need += named ?? !fresh ? 6 : 0.4 }
             let allowed = first.id < 0 || (file.has(first.id, WordFile.Flag.target) && !file.has(first.id, WordFile.Flag.rude))
-            // an English word is only ever changed for its apostrophe
-            let kind = own == nil || first.plain
+            // an English word is only changed for its apostrophe, or when the finger was nearly on the right one
+            let kind = own == nil || first.change == .plain || first.change == .beside && bytes.count > 1
             let rival = could.dropFirst().first { $0.id != first.id }?.score ?? -99
             if allowed, kind, first.score - stays > need, first.score - rival > 0.35 { out.fix = cased(first.text, like: typed) }
         }
@@ -235,7 +305,7 @@ public final class Brain {
     private static let classics = Set("teh hte adn tihs thsi waht jsut yuo wnat konw knwo liek thier wiht whcih becuase ahve hvae frmo abotu coudl woudl shoudl".split(separator: " ").map(String.init))
 
     /// The words that are left alone whatever they look like.
-    private func mayChange(_ typed: String, _ lower: String, _ bytes: [UInt8], _ z: Float, _ own: Int?) -> Bool {
+    private func mayChange(_ typed: String, _ lower: String, _ bytes: [UInt8], _ at: [Touch?], _ z: Float, _ own: Int?) -> Bool {
         if owner.knows(lower) || owner.refuses(lower) || lower == "i" { return false }
         // NATO, iPhoneX: capitals that somebody chose
         if typed.dropFirst().contains(where: \.isUppercase) { return false }
@@ -253,15 +323,27 @@ public final class Brain {
         }
         if bytes.count < 2 { return false }
         // Sami's, the kids'
-        if own == nil, lower.hasSuffix("'s") || lower.hasSuffix("'") { return false }
+        if own == nil, lower.hasSuffix("'s") || lower.hasSuffix("'") && file.id(lower.dropLast(2) + "'t") == nil { return false }
         if blind { return !bytes.contains { $0 < 58 && $0 != 39 } }
         // Franko that is known, or sounds like it
         if let t = file.frankoTier(lower), t < 4 || bytes.count > 3 { return false }
-        if let t = file.soundTier(lower), own == nil, t < 4 ? z > -1.2 : z > 0 { return false }
+        if let t = file.soundTier(lower), own == nil, t < 4 ? z > -2.6 : z > -0.6 { return false }
         // 3ndk, 2oltlo: a number at the start or two of them, and it is Franko
         let digits = lower.filter(\.isNumber)
+        if !digits.isEmpty, slippedUp(bytes, at) { return z < 0 }
         if !digits.isEmpty, digits.count > 1 || lower.first!.isNumber || lower.last!.isNumber || z > -0.5 { return false }
         return true
+    }
+
+    /// 2ith: every number in it was hit at its lower edge, where w, e and r begin.
+    private func slippedUp(_ bytes: [UInt8], _ at: [Touch?]) -> Bool {
+        zip(bytes, at).allSatisfy { b, t in b > 57 || b == 39 || (t.map { $0.y - (owner.lean[b]?.y ?? 0) > -0.8 } ?? false) }
+    }
+
+    /// The word before the one just finished, now that it is known what follows: the right one, or nil.
+    func again(_ word: String, before: [String], fresh: Bool, touches: [Touch?], named: Bool, next: String) -> String? {
+        let l = look(word, before: before, fresh: fresh, touches: touches, named: named, next: next)
+        return l.isPhrase ? nil : l.fix
     }
 
     /// thankyou, alot, goodnmorning
@@ -357,6 +439,12 @@ public final class Brain {
         // a long number with a letter in it is a code, not a word
         guard word.filter(\.isNumber).count <= 3 else { return }
         owner.typed(word, after: keys(before, fresh), franko: max(-1, min(1, franko(lower) - english(lower))))
+    }
+
+    /// The letters that were meant, and where the finger went for them: only from words that are certain.
+    func learnFingers(_ word: String, _ touches: [Touch?]) {
+        let lower = word.lowercased()
+        if file.id(lower) != nil || file.frankoTier(lower) != nil { owner.touched(Array(lower.utf8), touches) }
     }
 
     /// A correction was taken back: this word is never corrected again.

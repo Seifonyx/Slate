@@ -20,6 +20,8 @@ public struct Field: Equatable {
 
 public struct Options: Codable, Equatable {
     public var correct = true, fullStop = true, sound = true, tap = true, swipe = true, emoji = true, franko = true
+    /// A touch between two keys goes to the likelier letter, and the keys follow where this person's fingers land.
+    public var aim = true
     /// 0 to 2: how high the keys are, and how strong the vibration.
     public var height = 1, strength = 1
     public init() {}
@@ -27,7 +29,7 @@ public struct Options: Codable, Equatable {
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         func on(_ k: CodingKeys) -> Bool { ((try? c.decodeIfPresent(Bool.self, forKey: k)) ?? nil) ?? true }
-        correct = on(.correct); fullStop = on(.fullStop); sound = on(.sound); tap = on(.tap); swipe = on(.swipe); emoji = on(.emoji); franko = on(.franko)
+        correct = on(.correct); fullStop = on(.fullStop); sound = on(.sound); tap = on(.tap); swipe = on(.swipe); emoji = on(.emoji); franko = on(.franko); aim = on(.aim)
         height = max(0, min(2, ((try? c.decodeIfPresent(Int.self, forKey: .height)) ?? nil) ?? 1))
         strength = max(0, min(2, ((try? c.decodeIfPresent(Int.self, forKey: .strength)) ?? nil) ?? 1))
     }
@@ -41,7 +43,15 @@ public final class Typist {
         public var text: String, kind: Kind
     }
     /// Only numbers, never words: the proof that it works.
-    public struct Tally: Codable, Equatable { public var words = 0, fixed = 0, takenBack = 0; public init() {} }
+    public struct Tally: Codable, Equatable {
+        public var words = 0, fixed = 0, takenBack = 0, aimed = 0
+        public init() {}
+        public init(from d: Decoder) throws {
+            let c = try d.container(keyedBy: CodingKeys.self)
+            func n(_ k: CodingKeys) -> Int { ((try? c.decodeIfPresent(Int.self, forKey: k)) ?? nil) ?? 0 }
+            words = n(.words); fixed = n(.fixed); takenBack = n(.takenBack); aimed = n(.aimed)
+        }
+    }
 
     public let brain: Brain
     public weak var page: Page?
@@ -57,7 +67,8 @@ public final class Typist {
 
     private var touches = [Touch?]()
     private var look = Look()
-    private var last: (typed: String, now: String, end: String)?   // the correction just made
+    private var last: (typed: String, now: String, end: String, slips: [String])?   // the correction just made, and the words in it that were changed
+    private var prior: (word: String, touches: [Touch?], before: [String], fresh: Bool, named: Bool)?   // the word before, left as it was
     private var recent = [(typed: String, now: String)]()          // the last corrections, to see when one is deleted
     private var restored: String?                                  // a word whose correction was taken back
     private var spaced = false                                     // the space came with a chosen word
@@ -105,9 +116,16 @@ public final class Typist {
 
     private var inWord: Bool { page?.after.first.map(Self.isWord) ?? false }
 
+    /// How likely each letter is now, for a touch between two keys. Nil where only the place counts.
+    public var odds: [UInt8: Float]? {
+        guard !field.exact, !inWord else { return nil }
+        let p = place()
+        return p.exact ? nil : brain.odds(after: p.word, before: p.words)
+    }
+
     /// The keyboard opens, maybe in another app: nothing from before belongs here.
     public func opened() {
-        last = nil; recent = []; restored = nil; swiped = nil; gone = ""; touches = []; spaced = false; spaceAt = .distantPast
+        last = nil; prior = nil; recent = []; restored = nil; swiped = nil; gone = ""; touches = []; spaced = false; spaceAt = .distantPast
         if shift != .locked { shift = .off; autoShift = false }
         arrived()
     }
@@ -217,7 +235,8 @@ public final class Typist {
     private func finish(end: String) {
         guard let page else { return }
         last = nil
-        let p = place()
+        let p = place(), was = prior
+        prior = nil
         defer { touches = []; restored = nil; swiped = nil }
         guard !p.word.isEmpty, !field.exact, !p.exact, !inWord else { return }
         tally.words += 1
@@ -226,24 +245,46 @@ public final class Typist {
         else if brain.owner.doubts.contains(p.word.lowercased()) { brain.refuse(p.word) }  // corrected, deleted, typed again
         else if !"@_/\\=".contains(end) {  // teh@..., teh_... are names of something
             let l = look.typed == p.word ? look : brain.look(p.word, before: p.words, fresh: p.fresh, touches: touches, named: named)
-            if let f = l.fix, f != p.word, l.isPhrase || options.correct && field.corrects {
+            if l.isPhrase, let f = l.fix, f != p.word {
                 for _ in p.word { page.deleteBackward() }
-                page.insert(f)
-                if !l.isPhrase {
-                    if f.lowercased() != p.word.lowercased() { tally.fixed += 1 }
-                    recent = recent.suffix(11) + [(p.word, f)]
-                }
-                last = (p.word, f, end)
+                page.insert(f); last = (p.word, f, end, [])
                 return
             }
+            if options.correct, field.corrects {
+                let f = l.fix ?? p.word, isFixed = f != p.word
+                // what came before may only make sense now
+                var old = ""
+                if let q = was, p.words.last == q.word, page.before.hasSuffix(q.word + " " + p.word),
+                   let g = brain.again(q.word, before: q.before, fresh: q.fresh, touches: q.touches, named: q.named, next: f), g != q.word {
+                    old = q.word + " "; brain.owner.untyped(q.word)
+                    for _ in old + p.word { page.deleteBackward() }
+                    page.insert(g + " " + f); put(q.word, g)
+                    last = (old + p.word, g + " " + f, end, [q.word] + (isFixed ? [p.word] : []))
+                } else if isFixed {
+                    for _ in p.word { page.deleteBackward() }
+                    page.insert(f); last = (p.word, f, end, [p.word])
+                }
+                if isFixed {
+                    put(p.word, f)
+                    if f.utf8.count == touches.count { brain.learnFingers(f, touches) }
+                    return
+                }
+            }
         }
+        if restored == nil { brain.learnFingers(p.word, touches) }
+        if end == " ", restored == nil { prior = (p.word, touches, p.words, p.fresh, named) }
         brain.finished(p.word, before: p.words, fresh: p.fresh)
+    }
+
+    private func put(_ typed: String, _ now: String) {
+        if now.lowercased() != typed.lowercased() { tally.fixed += 1 }
+        recent = recent.suffix(11) + [(typed, now)]
     }
 
     /// One press of delete. Right after a correction it brings back what was typed.
     public func delete() {
         guard let page else { return }
-        busy = true
+        busy = true; prior = nil
         if last != nil { takeBack(end: "") }
         else if let s = swiped, s.word == place().word {
             // a swipe is taken back whole
@@ -264,7 +305,7 @@ public final class Typist {
     /// Delete held down for a while.
     public func deleteWord() {
         guard let page else { return }
-        busy = true; last = nil; swiped = nil
+        busy = true; last = nil; prior = nil; swiped = nil
         let text = page.before
         var n = 0, seen = false
         for c in text.reversed() {
@@ -334,12 +375,10 @@ public final class Typist {
         for _ in l.now + l.end { page.deleteBackward() }
         page.insert(l.typed + end)
         touches = []; tally.takenBack += 1
-        let lower = l.typed.lowercased(), isWord = l.typed.allSatisfy(Self.isWord)
-        // a phrase stays one, and a sum is no word
-        let isFix = isWord && brain.owner.phrase(lower) == nil && brain.owner.shortcuts[lower] == nil
-        recent.removeAll { $0.typed == l.typed }
-        if isFix { brain.refuse(l.typed) }
-        if end.isEmpty { restored = isWord ? l.typed : nil } else if isFix { brain.undone(l.typed) }
+        // a phrase stays one, and a sum is no word: neither has any
+        recent.removeAll { l.slips.contains($0.typed) }
+        for w in l.slips { brain.refuse(w); if !end.isEmpty { brain.undone(w) } }
+        if end.isEmpty { restored = l.typed.allSatisfy(Self.isWord) ? l.typed : nil }
     }
 
     public func choose(_ choice: Choice) {
@@ -354,7 +393,7 @@ public final class Typist {
         case .sum:
             guard let s = Sum.last(in: page.before) else { break }
             if !s.isAsked { for _ in s.typed { page.deleteBackward() } }
-            page.insert(s.result); spaced = false; last = s.isAsked ? nil : (s.typed, s.result, "")
+            page.insert(s.result); spaced = false; last = s.isAsked ? nil : (s.typed, s.result, "", [])
         case .swap:
             guard let s = swiped else { break }
             for _ in s.word { page.deleteBackward() }
@@ -369,7 +408,7 @@ public final class Typist {
         case .fix, .other, .next:
             let isPhrase = look.isPhrase && choice.text == look.fix
             for _ in p.word { page.deleteBackward() }
-            if isPhrase { page.insert(choice.text); last = (p.word, choice.text, ""); spaced = false; break }
+            if isPhrase { page.insert(choice.text); last = (p.word, choice.text, "", []); spaced = false; break }
             page.insert(choice.text + " "); last = nil; spaced = true; tally.words += 1
             brain.finished(choice.text, before: p.words, fresh: p.fresh)
         }

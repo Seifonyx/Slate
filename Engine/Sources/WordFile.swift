@@ -73,6 +73,7 @@ public final class WordFile: @unchecked Sendable {
         return String(decoding: UnsafeBufferPointer(start: text + a, count: b - a), as: UTF8.self)
     }
 
+    func length(_ id: Int) -> Int { Int(offset[id + 1] - offset[id]) }
     func has(_ id: Int, _ flag: UInt8) -> Bool { flags[id] & flag != 0 }
 
     /// ln p(word), without what came before.
@@ -152,6 +153,13 @@ public final class WordFile: @unchecked Sendable {
         sum += Int(table[(a * 38 + b) * 38])
         return -Float(sum) / 1000
     }
+
+    /// The place of a letter in the tables: 0 is the edge of a word.
+    static func place(_ c: UInt8) -> Int? {
+        switch c { case 97...122: return Int(c) - 96; case 48...57: return Int(c) - 21; case 39: return 37; default: return nil }
+    }
+    /// ln p of one letter after the two before it.
+    func letter(_ c: Int, after a: Int, _ b: Int, franko: Bool) -> Float { -Float((franko ? charFranko : charEnglish)[(a * 38 + b) * 38 + c]) / 1000 }
 
     // MARK: Looking things up
 

@@ -112,6 +112,8 @@ if wanted("english"), let held = try? String(contentsOfFile: here + "/../downloa
     verdict("Slips of the finger", fixed, typos, atLeast: 0.8)
     say("  \(into) of them became another word; the slowest look took \(String(format: "%.1f", slow * 1000)) ms of \(looks)")
 }
+if wanted("fingers") { peopleChecks(["fr", "check"]) }
+if part == "people" { peopleChecks(CommandLine.arguments) }
 if wanted("typing") { typingChecks() }
 if wanted("swiping") { swipingChecks() }
 exit(failed ? 1 : 0)

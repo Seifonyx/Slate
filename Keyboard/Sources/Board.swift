@@ -259,7 +259,7 @@ final class Board: UIView, KeysViewDelegate {
     /// Numbers only. What is typed or copied never gets into a log.
     private func note(_ what: String) {
         let t = typist.tally, mb = Board.memory()
-        Self.log.notice("\(what, privacy: .public): \(mb, privacy: .public) MB, \(t.words, privacy: .public) words, \(t.fixed, privacy: .public) corrected, \(t.takenBack, privacy: .public) taken back, \(self.clips.all.count, privacy: .public) copies, full access \(self.hasAccess, privacy: .public)")
+        Self.log.notice("\(what, privacy: .public): \(mb, privacy: .public) MB, \(t.words, privacy: .public) words, \(t.fixed, privacy: .public) corrected, \(t.takenBack, privacy: .public) taken back, \(t.aimed, privacy: .public) aimed, \(self.clips.all.count, privacy: .public) copies, full access \(self.hasAccess, privacy: .public)")
     }
 
     static func memory() -> Int {
@@ -294,10 +294,13 @@ final class Board: UIView, KeysViewDelegate {
         }
     }
 
-    private func openPanel(_ mode: PanelView.Mode = .clips) {
+    private func openPanel(_ tab: PanelView.Tab = .clips) {
         let t = typist.tally
-        panel.open(mode, options: typist.options, access: hasAccess,
-                   facts: "\(t.words) words typed, \(t.fixed) corrected, \(t.takenBack) taken back. \(owner.wordCount) learned. \(Board.memory()) MB in use\(diary.ends.times == 0 ? "" : ", ended while open \(diary.ends.times)x, last at \(diary.ends.mb) MB"). Nothing you type or copy leaves this iPhone.")
+        let version = Bundle(for: Board.self).object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+        panel.open(tab, options: typist.options, access: hasAccess, facts: [
+            "Slate \(version). Nothing you type or copy leaves this iPhone.",
+            "\(t.words) words typed, \(t.fixed) corrected, \(t.takenBack) taken back, \(owner.wordCount) learned.",
+            "\(t.aimed) touches between two keys went to the likelier one. \(Board.memory()) MB in use\(diary.ends.times == 0 ? "" : ", ended while open \(diary.ends.times)x, last at \(diary.ends.mb) MB")."])
         panel.isHidden = false; bringSubviewToFront(panel); uncover()
     }
 
@@ -314,6 +317,13 @@ final class Board: UIView, KeysViewDelegate {
     }
 
     func keysDown(_ key: Key) { click() }
+
+    /// Where this person's fingers land and which letters are likely now: only for writing into a text, and only the letters' page.
+    func keysAim() -> (lean: [UInt8: Touch], odds: [UInt8: Float])? {
+        guard ask == nil, typist.options.aim, let odds = typist.odds else { return nil }
+        return (owner.lean, odds)
+    }
+    func keysAimed() { typist.tally.aimed += 1 }
 
     func keys(_ view: KeysView, pressed key: Key, touch: Touch?) {
         if let ask {
