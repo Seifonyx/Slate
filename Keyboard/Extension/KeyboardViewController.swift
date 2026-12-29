@@ -41,8 +41,12 @@ final class KeyboardViewController: UIInputViewController, Page {
     private var wasShown = false
     private static var shown = Set<Int>()
 
-    /// An app that is closed with the keyboard up never says so, and its board would stay: 17 after 15 closed apps. Six may stay, for the
-    /// apps that are open at once in Tandem. If one of the others is still there after all, it gets a new board when it is written in.
+    /// An app that is closed with the keyboard up never says so. iOS lets go of this then, but not of its view, and the board in it would
+    /// stay: 17 after 15 closed apps (simulator, 29 December 2026). So it goes with this one.
+    deinit { step("gone"); empty() }
+
+    /// And if iOS does keep this: six may stay, for the apps that are open at once in Tandem. One that is still there after all gets a
+    /// new board when it is written in.
     private static func makeRoom() {
         full.removeAll { $0.it?.board == nil }
         while full.count > 5 { full.removeFirst().it?.empty() }

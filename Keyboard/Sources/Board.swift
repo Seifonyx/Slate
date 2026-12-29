@@ -40,7 +40,6 @@ final class Board: UIView, KeysViewDelegate {
         super.init(frame: CGRect(x: 0, y: 0, width: 390, height: Board.height(landscape: false)))
         Kept.boards += 1
         if let d = store.data(forKey: "options"), let o = try? JSONDecoder().decode(Options.self, from: d) { typist.options = o }
-        if let d = store.data(forKey: "tally"), let t = try? JSONDecoder().decode(Typist.Tally.self, from: d) { typist.tally = t }
         for v in [bar, find, pad, panel] { addSubview(v) }
         panel.isHidden = true; find.isHidden = true
         pad.delegate = self; pad.stage = self
@@ -128,7 +127,7 @@ final class Board: UIView, KeysViewDelegate {
     // MARK: Coming and going
 
     func appeared() {
-        isShown = true; Board.current = self; clips.wake()
+        isShown = true; take(); clips.wake()
         pad.symbols = false; closeEmoji(); endSearch(); closePanel()
         typist.opened(); lookAtClipboard()
         watch?.invalidate()
@@ -150,6 +149,12 @@ final class Board: UIView, KeysViewDelegate {
 
     /// The one that was opened last. One left behind by a closed app would take a new copy before it can be offered.
     private static weak var current: Board?
+    /// This one is used now: its counts go on from those of the one before, which may still be there.
+    private func take() {
+        guard Board.current !== self else { return }
+        Board.current?.save(); Board.current = self
+        if let d = store.data(forKey: "tally"), let t = try? JSONDecoder().decode(Typist.Tally.self, from: d) { typist.tally = t }
+    }
 
     private func tick() {
         guard Board.current === self else { return }
@@ -158,9 +163,12 @@ final class Board: UIView, KeysViewDelegate {
     }
 
     func left() {
-        isShown = false; diary.closed()
+        isShown = false
+        // one left behind by a closed app goes later than the next one comes, and its counts are old by then
+        let isLast = Board.current === self
+        if isLast || Board.current == nil { diary.closed() }
         watch?.invalidate(); watch = nil; closeEmoji(); endSearch()
-        pad.letGo(); save(); note("closed")
+        pad.letGo(); if isLast { save() } else { owner.save() }; note("closed")
     }
 
     func save() {
@@ -320,7 +328,7 @@ final class Board: UIView, KeysViewDelegate {
         if typist.options.tap, hasAccess { tap.impactOccurred(intensity: force); tap.prepare() }
     }
 
-    func keysDown(_ key: Key) { Board.current = self; click() }
+    func keysDown(_ key: Key) { take(); click() }
 
     /// Where this person's fingers land and which letters are likely now: only for writing into a text, and only the letters' page.
     func keysAim() -> (lean: [UInt8: Touch], odds: [UInt8: Float])? {

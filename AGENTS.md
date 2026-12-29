@@ -19,7 +19,7 @@ that fixes English and leaves Franko alone, a clipboard. The name is in `ci/name
   `FindView` is the line the keys write into for the keyboard itself: emoji and clipboard search, a new word, a new phrase (`Board.Ask`).
   `Kept` is read once and shared by every keyboard iOS makes in one process; `Diary` counts the times iOS ended it while it was open.
   `Keyboard/Extension` is what iOS starts. iOS keeps every controller it makes, one per switch, so each has a `Board` only while it is
-  seen, and at most six have one (an app closed with the keyboard up never says so). The Mac's "Memory checks" fail when more than two are there at once, or when the memory grows with the switches.
+  seen, and at most six have one (an app closed with the keyboard up never says so: iOS lets go of the controller and keeps its view, so the board goes in `deinit`). The Mac's "Memory checks" fail when more than seven are there at once, or when the memory grows with the switches.
 - `Host`: an app for the tests only. `-real YES` uses the installed extension, otherwise the board is shown directly.
 - `data/franko.txt`, `chat.txt`, `capitals.txt` and `tools/` make `Engine/Resources/words.bin`. The lists in `downloads/` aren't in git.
 
